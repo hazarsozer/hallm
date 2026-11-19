@@ -161,3 +161,79 @@ def test_ddp_two_cpu_ranks_finish_and_agree_with_single(tmp_path):
     for tpp in (4, 8):
         a, b = _final(tmp_path, "single", tpp), _final(tmp_path, "ddp", tpp)
         assert all(torch.allclose(a[k], b[k], atol=1e-5, rtol=1e-4) for k in a)
+
+
+def _stream_setup(tmp_path, name, n_shards=8, tokens=700):
+    import json as _json
+    import hashlib as _h
+
+    from hallm.big.store import Prefetcher, shard_order
+
+    store = tmp_path / f"store-{name}"
+    names = [f"fw/{i:03d}" for i in range(n_shards)]
+    gfile = tmp_path / f"groups-{name}.json"
+    gfile.write_text(_json.dumps([names]))
+    made = []
+
+    def prepare(n, out):
+        arr = np.random.default_rng(int(n[-3:])).integers(0, 256, tokens, dtype=np.uint16)
+        arr.tofile(out)
+        made.append(n)
+        return arr.size, _h.sha256(arr.tobytes()).hexdigest()
+
+    pf = Prefetcher(store, shard_order([names], 1337), block_size=16, seed=1337, prepare=prepare, ahead=1,
+                    log=lambda *_: None)
+    return store, gfile, pf, made
+
+
+def _run_with_prefetch(cfg, pf, **kw):
+    import threading as _t
+
+    stop = _t.Event()
+    th = _t.Thread(target=pf.run, kwargs={"stop": stop.is_set, "idle_s": 0.01}, daemon=True)
+    th.start()
+    try:
+        return run(cfg, device="cpu", **kw)
+    finally:
+        stop.set()
+        th.join(5)
+
+
+def test_stream_mode_resume_matches_and_disk_stays_bounded(tmp_path, monkeypatch):
+    import hallm.big.store as st
+
+    monkeypatch.setattr(st.StreamLoader.__init__, "__defaults__", (0.01, 60.0))
+    d, h = _data(tmp_path)
+    results = {}
+    for name, cut in (("full", None), ("cut", 3)):
+        store, gfile, pf, made = _stream_setup(tmp_path, name)
+        cfg = _cfg(tmp_path, d, h, f"s-{name}")
+        cfg.stream_store, cfg.groups_file, cfg.checkpoint_every = str(store), str(gfile), 1
+        if cut is None:
+            assert _run_with_prefetch(cfg, pf)["done"] == [0, 1]
+        else:
+            for _ in range(30):
+                if _run_with_prefetch(cfg, pf, stop_after_steps=cut)["done"] == [0, 1]:
+                    break
+        results[name] = made
+        assert len(list(store.glob("*.bin"))) <= 3          # cursor-bounded: never the whole corpus on disk
+    for tpp in (4, 8):
+        a, b = _final(tmp_path, "s-full", tpp), _final(tmp_path, "s-cut", tpp)
+        assert all(torch.equal(a[k], b[k]) for k in a)
+
+
+def test_hub_gets_branch_bases_and_local_finals_are_removed(tmp_path, monkeypatch):
+    import huggingface_hub
+
+    api = FakeApi()
+    monkeypatch.setattr(huggingface_hub, "HfApi", lambda: api)
+    d, h = _data(tmp_path)
+    cfg = _cfg(tmp_path, d, h, "124M-A2-s1337")
+    cfg.hf_repo = "org/repo"
+    assert run(cfg, device="cpu")["done"] == [0, 1]
+    keys = set(api.files)
+    for tpp in (4, 8):
+        assert f"124M-A2-s1337/base_tpp{tpp}/main.pt" in keys
+        assert f"124M-A2-s1337/final_tpp{tpp}.pt" in keys
+        assert not (tmp_path / "124M-A2-s1337" / f"final_tpp{tpp}.pt").exists()
+    assert "124M-A2-s1337/latest/main.pt" in keys

@@ -35,16 +35,19 @@ class HubSync:
         self.t.start()
 
     # -- public ---------------------------------------------------------------------------------
-    def final(self, local: Path) -> None:
-        """A finished point: uploaded once, skipped if the Hub already has it."""
-        self.q.put(("final", Path(local), f"{self.prefix}/{Path(local).name}"))
-
-    def rolling(self, local: Path, name: str | None = None) -> None:
-        """Newest copy of a file that keeps changing (checkpoint, metrics, state)."""
+    def final(self, local: Path, name: str | None = None, snapshot: bool = False,
+              delete_after: bool = False) -> None:
+        """A file that must never change on the Hub (a finished point, a branch base): uploaded once,
+        skipped if already there. `snapshot` hard-links it first (the trainer may replace the original);
+        `delete_after` removes the local file once the Hub has it (saves the 25 GB project disk)."""
         local = Path(local)
-        if not local.exists():
-            return
-        snap = self.staging / (name or local.name).replace("/", "__")
+        if snapshot:
+            local = self._snap(local, name or local.name)
+        kind = "final-del" if (delete_after or snapshot) else "final"
+        self.q.put((kind, local, f"{self.prefix}/{name or local.name}"))
+
+    def _snap(self, local: Path, name: str) -> Path:
+        snap = self.staging / name.replace("/", "__")
         if snap.exists():
             snap.unlink()
         try:
@@ -53,6 +56,14 @@ class HubSync:
             import shutil
 
             shutil.copy2(local, snap)
+        return snap
+
+    def rolling(self, local: Path, name: str | None = None) -> None:
+        """Newest copy of a file that keeps changing (checkpoint, metrics, state)."""
+        local = Path(local)
+        if not local.exists():
+            return
+        snap = self._snap(local, "rolling__" + (name or local.name))
         self.q.put(("rolling", snap, f"{self.prefix}/{name or local.name}"))
 
     def flush(self, timeout: float | None = None) -> None:
@@ -79,14 +90,14 @@ class HubSync:
         while True:
             kind, local, path = self.q.get()
             try:
-                if kind == "final" and self.api.file_exists(self.repo_id, path):
+                if kind.startswith("final") and self.api.file_exists(self.repo_id, path):
                     self.log(f"[hub] skip {path}: already on the Hub")
                 else:
                     self.api.upload_file(path_or_fileobj=str(local), path_in_repo=path,
                                          repo_id=self.repo_id, commit_message=f"{kind}: {path}")
                     self.log(f"[hub] uploaded {path}")
-                    if kind == "rolling":
-                        local.unlink(missing_ok=True)
+                if kind in ("rolling", "final-del") and self.api.file_exists(self.repo_id, path):
+                    local.unlink(missing_ok=True)
             except Exception:
                 self.failed.append(path)
                 self.log(f"[hub] FAILED {path} (training continues)\n{traceback.format_exc(limit=2)}")

@@ -62,10 +62,12 @@ class BigConfig:
     val_batches: int = 20
     compile: bool = False
     data_dir: str = "data/fineweb100bt"
+    stream_store: str = ""         # UHeM: shards prepared on the node by hallm.big.prefetch ("" = data_dir)
+    groups_file: str = ""          # JSON list of shard-name groups (fixed, appendable order)
     heldout_dir: str = "data/fineweb"
     out_dir: str = "runs/big/124M-A0-s1337"
     # safety
-    keep_ckpts: int = 3            # rolling checkpoints kept per phase (X.pt, X.prev1.pt, …)
+    keep_ckpts: int = 2            # rolling checkpoints kept per phase (X.pt, X.prev1.pt, …)
     max_wall_s: float = 0.0        # stop cleanly (save + upload) after this many seconds; 0 = never
     hf_repo: str = ""              # Hub repo for off-cluster copies; "" = off
     hub_every_s: float = 3 * 3600  # rolling checkpoint upload interval
@@ -227,17 +229,24 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
                              {"params": no_decay, "weight_decay": 0.0}],
                             lr=cfg.lr, betas=(cfg.beta1, cfg.beta2), fused=str(device) != "cpu")
 
-    shards = sorted(Path(cfg.data_dir).glob("train_*.bin"))
-    if not shards:
-        raise FileNotFoundError(f"no train_*.bin in {cfg.data_dir}")
-    loader = ShardLoader(shards, cfg.block_size, cfg.seed)
+    store = Path(cfg.stream_store) if cfg.stream_store else None
+    if store is not None:
+        from hallm.big.store import StreamLoader, shard_order, write_cursor
+
+        order = shard_order(json.loads(Path(cfg.groups_file).read_text()), cfg.seed)
+        loader = StreamLoader(store, order, cfg.block_size, cfg.seed)
+    else:
+        shards = sorted(Path(cfg.data_dir).glob("train_*.bin"))
+        if not shards:
+            raise FileNotFoundError(f"no train_*.bin in {cfg.data_dir}")
+        loader = ShardLoader(shards, cfg.block_size, cfg.seed)
     val = np.memmap(Path(cfg.heldout_dir) / "val.bin", dtype=np.uint16, mode="r")
     test = np.memmap(Path(cfg.heldout_dir) / "test.bin", dtype=np.uint16, mode="r")
 
     tokens_per_step = world * cfg.grad_accum * cfg.micro_batch * cfg.block_size
     plan = branch_plan(cfg.tpp_points, n_params=cfg.ref_params(), tokens_per_step=tokens_per_step,
                        cooldown_frac=cfg.cooldown_frac)
-    if plan and plan[-1]["end_step"] * tokens_per_step > loader.n_windows * cfg.block_size:
+    if store is None and plan and plan[-1]["end_step"] * tokens_per_step > loader.n_windows * cfg.block_size:
         raise ValueError("plan needs more tokens than one epoch of the shards")
     if rank == 0:
         (out / "plan.json").write_text(json.dumps({"tokens_per_step": tokens_per_step, "world": world,
@@ -250,6 +259,17 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
         return int(ck["step"])
 
     last_hub = {"t": time.time()}
+    windows_per_step = world * cfg.grad_accum * cfg.micro_batch
+    kept_path = out / "ckpt_steps.json"
+    kept: dict[str, list[int]] = json.loads(kept_path.read_text()) if kept_path.exists() else {}
+
+    def cursor(newest_step: int) -> None:
+        """Tell the prefetcher which windows may still be needed (oldest resumable checkpoint) and
+        where this run is reading now."""
+        if store is None or rank != 0:
+            return
+        oldest = min([s for v in kept.values() for s in v] + [newest_step])
+        write_cursor(store, cfg.arm, oldest * windows_per_step, (newest_step + 1) * windows_per_step)
 
     def to_hub(force: bool = False) -> None:
         """Rolling off-cluster copy of the newest state (rank 0)."""
@@ -260,12 +280,17 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
         hub.rolling(out / "state.json", "latest/state.json")
         for f in ("metrics.jsonl", "config.json", "plan.json"):
             hub.rolling(out / f)
+        if store is not None:
+            hub.rolling(store / "sizes.json", "sizes.json")
         last_hub["t"] = time.time()
 
     def save(path: Path, step: int) -> None:
         if rank == 0:
             _rolling_save({"model": raw.state_dict(), "opt": opt.state_dict(), "step": step}, path,
                           cfg.keep_ckpts)
+            kept[path.name] = (kept.get(path.name, []) + [step])[-cfg.keep_ckpts:]
+            kept_path.write_text(json.dumps(kept))
+            cursor(step)
             to_hub()
         _barrier(world)
 
@@ -295,6 +320,7 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
         """Steps [start, end). Returns False if stopped early by stop_after_steps."""
         nonlocal taken
         t0 = time.time()
+        cursor(start)
         for step in range(start, end):
             reason = should_stop()
             if reason:
@@ -333,6 +359,7 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
             if step % cfg.log_every == 0 or done == end:
                 rec = {"phase": tag, "step": step, "loss": loss_sum, "lr": lr,
                        "tok_per_s": tokens_per_step * (step - start + 1) / max(1e-9, time.time() - t0)}
+                cursor(step)
                 if rank == 0 and cfg.val_every and step % cfg.val_every == 0:
                     rec["val_loss"] = _quick_val(raw, val, cfg, device)
                 log(rec)
@@ -354,6 +381,8 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
             if not train_steps(start, b["branch_step"], main_lr, main_pt, "main"):
                 return state
             save(main_pt, b["branch_step"])
+            if hub is not None:   # the stable state each branch starts from: lets any branch be rerun later
+                hub.final(main_pt, f"base_tpp{b['tpp']:g}/main.pt", snapshot=True)
             state = {"phase": "branch", "idx": i, "done": state["done"]}
             if rank == 0:
                 _write_state(out, state)
@@ -374,8 +403,10 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
             state = {"phase": "main", "done": state["done"] + [i]}
             _write_state(out, state)
             _clear_ckpts(branch_pt, cfg.keep_ckpts)
+            kept.pop(branch_pt.name, None)
+            kept_path.write_text(json.dumps(kept))
             if hub is not None:
-                hub.final(final)
+                hub.final(final, delete_after=True)
                 hub.final(out / f"result_tpp{b['tpp']:g}.json")
                 to_hub(force=True)
         _barrier(world)
