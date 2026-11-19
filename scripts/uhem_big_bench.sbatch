@@ -26,8 +26,20 @@ done
 echo "== python"
 $PY -c "import torch,sys;print(sys.version.split()[0],'torch',torch.__version__,'cuda',torch.version.cuda,'gpus',torch.cuda.device_count())"
 
-SCR=${YEREL:-/YEREL}/$USER-$SLURM_JOB_ID
+echo "== scratch disks"; ls -ld /YEREL /tmp 2>&1; df -h /YEREL /tmp 2>&1 | tail -n +2
+SCR=""
+for base in /YEREL "${TMPDIR:-}" /tmp; do
+  [ -n "$base" ] && [ -d "$base" ] && [ -w "$base" ] && { SCR=$base/$USER-$SLURM_JOB_ID; break; }
+done
+echo "scratch: ${SCR:-NONE}"; [ -n "$SCR" ] || exit 1
 mkdir -p "$SCR/data" "$SCR/held"
+
+echo "== data route: download + tokenize FineWeb-Edu 100BT shard 000 on this node"
+t0=$(date +%s)
+OMP_NUM_THREADS=60 $PY scripts/prepare_fineweb100bt.py --out "$SCR/fw" --threads 60 --rate-mb 1000 --limit-shards 1 --ipv4 \
+  && $PY -c "import json;s=json.load(open('$SCR/fw/PROGRESS.json'))['shards']['sample/100BT/000_00000.parquet'];print('sha256',s['sha256'],'tokens',s['tokens']);print('MATCHES LOCAL' if s['sha256']=='8e4469196b49539ab9f0ea95c6aa705b0143228d760bbbc037a88e09d0e80fe8' else 'DIFFERS FROM LOCAL')"
+echo "data route seconds: $(( $(date +%s) - t0 ))"
+rm -rf "$SCR/fw"
 $PY - "$SCR" <<'PYEOF'
 import sys, numpy as np
 d = sys.argv[1]; rng = np.random.default_rng(0)
