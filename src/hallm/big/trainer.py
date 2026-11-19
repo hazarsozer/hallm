@@ -23,7 +23,6 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.distributed as dist
-import torch.nn.functional as F
 
 from hallm.big.loader import ShardLoader
 from hallm.big.schedule import branch_plan, wsd_lr
@@ -100,7 +99,7 @@ def _barrier(world: int) -> None:
 # ----------------------------------------------------------------------------------------------- eval
 
 @torch.no_grad()
-def eval_ppl(model: torch.nn.Module, tokens: np.ndarray, block: int, device, batch: int = 16) -> dict:
+def eval_ppl(model: torch.nn.Module, tokens: np.ndarray, block: int, device, batch: int = 4) -> dict:
     """Perplexity over ALL non-overlapping windows of `block` tokens (+1 target) in `tokens`."""
     model.eval()
     span = block + 1
@@ -113,9 +112,8 @@ def eval_ppl(model: torch.nn.Module, tokens: np.ndarray, block: int, device, bat
         y = torch.from_numpy(chunk[:, 1:]).to(device)
         with torch.autocast(device_type=str(device).split(":")[0], dtype=torch.bfloat16,
                             enabled=str(device) != "cpu"):
-            logits, _ = model(x, y)
-        loss = F.cross_entropy(logits.float().reshape(-1, logits.size(-1)), y.reshape(-1), reduction="sum")
-        total += loss.item()
+            _, loss = model(x, y)   # mean token CE; no extra full-vocab logits copy
+        total += loss.item() * y.numel()
         count += y.numel()
     model.train()
     nll = total / max(1, count)
@@ -300,4 +298,4 @@ def _quick_val(raw: GPT, val: np.ndarray, cfg: BigConfig, device) -> float:
     n = min(len(val) // span, cfg.val_batches * cfg.micro_batch)
     if n == 0:
         return float("nan")
-    return eval_ppl(raw, val[: n * span], cfg.block_size, device, batch=cfg.micro_batch)["nll"]
+    return eval_ppl(raw, val[: n * span], cfg.block_size, device)["nll"]
