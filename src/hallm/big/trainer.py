@@ -263,12 +263,15 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
     kept_path = out / "ckpt_steps.json"
     kept: dict[str, list[int]] = json.loads(kept_path.read_text()) if kept_path.exists() else {}
 
+    active = {"ckpt": "main.pt", "start": 0}
+
     def cursor(newest_step: int) -> None:
-        """Tell the prefetcher which windows may still be needed (oldest resumable checkpoint) and
-        where this run is reading now."""
+        """Tell the prefetcher which windows may still be needed and where this run reads now. Only the
+        ACTIVE phase's checkpoints count: during a long branch the main run's windows may be deleted and
+        are re-made (sha-checked) when it resumes, which keeps the 25 GB project disk enough."""
         if store is None or rank != 0:
             return
-        oldest = min([s for v in kept.values() for s in v] + [newest_step])
+        oldest = min(kept.get(active["ckpt"], []) + [active["start"], newest_step])
         write_cursor(store, cfg.arm, oldest * windows_per_step, (newest_step + 1) * windows_per_step)
 
     def to_hub(force: bool = False) -> None:
@@ -320,6 +323,7 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
         """Steps [start, end). Returns False if stopped early by stop_after_steps."""
         nonlocal taken
         t0 = time.time()
+        active.update(ckpt=ckpt.name, start=start)
         cursor(start)
         for step in range(start, end):
             reason = should_stop()

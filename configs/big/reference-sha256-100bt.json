@@ -1,0 +1,229 @@
+{
+ "shards": {
+  "sample/100BT/000_00000.parquet": {
+   "tokens": 754054799,
+   "docs": 726000,
+   "dropped": 0,
+   "file": "train_000.bin",
+   "sha256": "8e4469196b49539ab9f0ea95c6aa705b0143228d760bbbc037a88e09d0e80fe8"
+  },
+  "sample/100BT/000_00001.parquet": {
+   "tokens": 753383627,
+   "docs": 727000,
+   "dropped": 0,
+   "file": "train_001.bin",
+   "sha256": "ea9a96f672283c7a59d5dee01ded3b438a16174ceecb0499cd9e2fa63b3e803c"
+  },
+  "sample/100BT/000_00002.parquet": {
+   "tokens": 753743124,
+   "docs": 729000,
+   "dropped": 0,
+   "file": "train_002.bin",
+   "sha256": "df1d54ba3df9d66c6488ecb9e076752806e372580bba581d1d0baca4cf22341f"
+  },
+  "sample/100BT/000_00003.parquet": {
+   "tokens": 753504900,
+   "docs": 725000,
+   "dropped": 0,
+   "file": "train_003.bin",
+   "sha256": "34d292d57062c22a8156046fca8519f6742ddc524277532296266906d45bb334"
+  },
+  "sample/100BT/000_00004.parquet": {
+   "tokens": 753569569,
+   "docs": 722000,
+   "dropped": 0,
+   "file": "train_004.bin",
+   "sha256": "5193d4ac7fbf923a9b23cd7be003d797ad0bee743dca7e18a8a0891012e17214"
+  },
+  "sample/100BT/000_00005.parquet": {
+   "tokens": 753544961,
+   "docs": 725000,
+   "dropped": 0,
+   "file": "train_005.bin",
+   "sha256": "2e0f03df36d6ff8d0ea12599f65912059469d73d81f3c72f7cedb6c03739f29a"
+  },
+  "sample/100BT/000_00006.parquet": {
+   "tokens": 753400713,
+   "docs": 725000,
+   "dropped": 0,
+   "sha256": "b1362ee557db7327c8923703e54c7078634de1240dff459f9e95db90f15795d9",
+   "file": "train_006.bin"
+  },
+  "sample/100BT/000_00007.parquet": {
+   "tokens": 753576480,
+   "docs": 726000,
+   "dropped": 0,
+   "sha256": "035fd81e0413198b4d923e7d294c5ee23a8af80fc9a46f8bf55d08b8f171741b",
+   "file": "train_007.bin"
+  },
+  "sample/100BT/000_00008.parquet": {
+   "tokens": 753788606,
+   "docs": 728000,
+   "dropped": 0,
+   "sha256": "b4c8487ae25635b058c666b3fcc865d17535a9d02d3341d3e5af4366ab8298e9",
+   "file": "train_008.bin"
+  },
+  "sample/100BT/000_00009.parquet": {
+   "tokens": 753099978,
+   "docs": 725000,
+   "dropped": 0,
+   "sha256": "534283636fd1b2b7accd69f7f4cc967d6c414cd3ac79a1e0071e3e5627d03ecd",
+   "file": "train_009.bin"
+  },
+  "sample/100BT/001_00000.parquet": {
+   "tokens": 753521279,
+   "docs": 731000,
+   "dropped": 0,
+   "sha256": "12f6b44269a8b610a35ae78b961274613adb1a9d5bb75351d46d37e46b1514c8",
+   "file": "train_010.bin"
+  },
+  "sample/100BT/001_00001.parquet": {
+   "tokens": 752490601,
+   "docs": 733000,
+   "dropped": 0,
+   "sha256": "0e756d3bdfbaffde68058aa155e266dd642ef7572c9561eff58639ddefee5ea5",
+   "file": "train_011.bin"
+  },
+  "sample/100BT/001_00002.parquet": {
+   "tokens": 753348369,
+   "docs": 731000,
+   "dropped": 0,
+   "sha256": "fd689322ce3988f6beb489264ad3819adf74cb2b63aa87c22a9970198706c0df",
+   "file": "train_012.bin"
+  },
+  "sample/100BT/001_00003.parquet": {
+   "tokens": 752670497,
+   "docs": 734000,
+   "dropped": 0,
+   "sha256": "f06dfff62378653386a8d10ef5f2e54ebe4fe990e63095306962e85cfe7ed7af",
+   "file": "train_013.bin"
+  },
+  "sample/100BT/001_00004.parquet": {
+   "tokens": 752386017,
+   "docs": 735000,
+   "dropped": 0,
+   "sha256": "bd237519421a2b44c7296e10da98f869d8934fd6b8fe22c11a1c8081b292c4ff",
+   "file": "train_014.bin"
+  },
+  "sample/100BT/001_00005.parquet": {
+   "tokens": 752811181,
+   "docs": 730000,
+   "dropped": 0,
+   "sha256": "ce2d38488ab30dc640122f1d8f062ed72e5ce7c7cc730875b9eecf394250ce37",
+   "file": "train_015.bin"
+  },
+  "sample/100BT/001_00006.parquet": {
+   "tokens": 752865505,
+   "docs": 728000,
+   "dropped": 0,
+   "sha256": "64c6e1e1d4d973684e9c69ca8c5d0e9b73225b7fd2145fc4ec08dd4ca71dc90e",
+   "file": "train_016.bin"
+  },
+  "sample/100BT/001_00007.parquet": {
+   "tokens": 753223725,
+   "docs": 728000,
+   "dropped": 0,
+   "sha256": "0962f6630e73a1620d52a465994a1b921bcb93c3716b51f9a0d4f1fab8aa16b4",
+   "file": "train_017.bin"
+  },
+  "sample/100BT/001_00008.parquet": {
+   "tokens": 753596104,
+   "docs": 729000,
+   "dropped": 0,
+   "sha256": "a52185009b9d133aa337f3d3c2483c59bf8126414310b107f8eae07eee030a53",
+   "file": "train_018.bin"
+  },
+  "sample/100BT/001_00009.parquet": {
+   "tokens": 753259443,
+   "docs": 731000,
+   "dropped": 0,
+   "sha256": "48e5e37d380706424af5a0a8518507ea9e81523d882bf2abefcbd5d593cc8805",
+   "file": "train_019.bin"
+  },
+  "sample/100BT/002_00000.parquet": {
+   "tokens": 753124019,
+   "docs": 730000,
+   "dropped": 0,
+   "sha256": "f47de8a53c2ddfcbc17a1f35fb13a324a69431685a91f7ce1b74b9a1624aeebc",
+   "file": "train_020.bin"
+  },
+  "sample/100BT/002_00001.parquet": {
+   "tokens": 752217947,
+   "docs": 727000,
+   "dropped": 0,
+   "sha256": "9b49e54fc21a0936d5c774cbd548b476d31254549e1641ed5d7816daced30b33",
+   "file": "train_021.bin"
+  },
+  "sample/100BT/002_00002.parquet": {
+   "tokens": 752731327,
+   "docs": 726000,
+   "dropped": 0,
+   "sha256": "f2fabcc5cb5baf238c2e02d0ab5f0bf6284436e9d3a361d10aaf674825619af0",
+   "file": "train_022.bin"
+  },
+  "sample/100BT/002_00003.parquet": {
+   "tokens": 753052254,
+   "docs": 727000,
+   "dropped": 0,
+   "sha256": "2eccd177629f44ec5ecf451b583d141a7e89fa63a69cbe9db909964511df223b",
+   "file": "train_023.bin"
+  },
+  "sample/100BT/002_00004.parquet": {
+   "tokens": 752229759,
+   "docs": 730000,
+   "dropped": 0,
+   "sha256": "7460ba11f380b3531d09ce5058ac8382d5a980c35c279a82151c5c6dd01c38c5",
+   "file": "train_024.bin"
+  },
+  "sample/100BT/002_00005.parquet": {
+   "tokens": 752976353,
+   "docs": 730000,
+   "dropped": 0,
+   "sha256": "625712fb58c5e125af3bb2d53232a5341121e0c35b2cf5591d040e683dd71637",
+   "file": "train_025.bin"
+  },
+  "sample/100BT/002_00006.parquet": {
+   "tokens": 753294569,
+   "docs": 727000,
+   "dropped": 0,
+   "sha256": "893a742f6b6af9664b9720ff1bfdb01522f03e5bd09581319d3541c1d2770394",
+   "file": "train_026.bin"
+  },
+  "sample/100BT/002_00007.parquet": {
+   "tokens": 753016556,
+   "docs": 728000,
+   "dropped": 0,
+   "sha256": "ac5ecfee4639b3323aa79e7f77ac2690472c05d0e5900ab4fd59d039036e03fa",
+   "file": "train_027.bin"
+  },
+  "sample/100BT/002_00008.parquet": {
+   "tokens": 752802879,
+   "docs": 733000,
+   "dropped": 0,
+   "sha256": "341af58292bdab510dac2bcc54c9aedede3358a45ed051ae02d5ffee8e07efaa",
+   "file": "train_028.bin"
+  },
+  "sample/100BT/002_00009.parquet": {
+   "tokens": 752701360,
+   "docs": 729000,
+   "dropped": 0,
+   "sha256": "6c8be2f75f535014cb6635e1d253a1405f3b3d8f257d82708cedc01d04c9bc1f",
+   "file": "train_029.bin"
+  },
+  "sample/100BT/003_00000.parquet": {
+   "tokens": 751368930,
+   "docs": 731000,
+   "dropped": 0,
+   "sha256": "7dd95a73b34c741beb70775062c4fb1e857f22f52d7df9c1fedd43e662922cd5",
+   "file": "train_030.bin"
+  },
+  "sample/100BT/003_00001.parquet": {
+   "tokens": 751922256,
+   "docs": 730000,
+   "dropped": 0,
+   "sha256": "245e6cdae96ab0eff8b93c292bd997cc38e518373914923396f2ef7297b3eede",
+   "file": "train_031.bin"
+  }
+ },
+ "heldout_ids": 182101
+}
