@@ -35,11 +35,20 @@ def write_until(batches: Iterable[list[str]], encode_batch: Callable[[list[str]]
 
 def write_shard(batches: Iterable[tuple[list[str], list[str]]],
                 encode_batch: Callable[[list[str]], list[list[int]]],
-                out_path: str | Path, exclude_ids: frozenset[str] | set[str]) -> dict[str, int]:
+                out_path: str | Path, exclude_ids: frozenset[str] | set[str],
+                on_flush: Callable[[int], None] | None = None,
+                flush_every: int = 32 * 1024 * 1024) -> dict[str, int]:
     """Encode one whole source shard (every document, EOT after each) to `out_path`, skipping
     documents whose id is in `exclude_ids` (the held-out set). `batches` yields (ids, texts) pairs
-    in source order. Returns token, kept-document and dropped-document counts."""
+    in source order. Returns token, kept-document and dropped-document counts and the sha256 of the bytes written.
+
+    `on_flush(fd)` is called after every ~`flush_every` tokens written (the file is flushed first),
+    so a caller can fsync + evict the written bytes from the page cache while a large file grows."""
+    import hashlib
+
     tokens = kept = dropped = 0
+    since = 0
+    h = hashlib.sha256()
     with open(out_path, "wb") as f:
         for ids, texts in batches:
             keep = [t for i, t in zip(ids, texts, strict=True) if i not in exclude_ids]
@@ -47,6 +56,12 @@ def write_shard(batches: Iterable[tuple[list[str], list[str]]],
             for enc in encode_batch(keep):
                 arr = np.asarray(list(enc) + [EOT], dtype=np.uint16)
                 arr.tofile(f)
+                h.update(arr.tobytes())
                 tokens += arr.size
                 kept += 1
-    return {"tokens": tokens, "docs": kept, "dropped": dropped}
+                since += arr.size
+                if on_flush is not None and since >= flush_every:
+                    f.flush()
+                    on_flush(f.fileno())
+                    since = 0
+    return {"tokens": tokens, "docs": kept, "dropped": dropped, "sha256": h.hexdigest()}

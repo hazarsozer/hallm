@@ -41,7 +41,9 @@ def test_write_shard_drops_heldout_ids_and_counts(tmp_path):
     from hallm.data.fineweb import write_shard
     stats = write_shard([(["a", "b"], ["xy", "z"]), (["c"], ["w"])], _enc, tmp_path / "s.bin", {"b"})
     assert _read(tmp_path / "s.bin") == [120, 121, EOT, 119, EOT]
-    assert stats == {"tokens": 5, "docs": 2, "dropped": 1}
+    import hashlib
+    assert stats == {"tokens": 5, "docs": 2, "dropped": 1,
+                     "sha256": hashlib.sha256((tmp_path / "s.bin").read_bytes()).hexdigest()}
 
 
 def test_write_shard_keeps_everything_without_exclusions(tmp_path):
@@ -49,3 +51,11 @@ def test_write_shard_keeps_everything_without_exclusions(tmp_path):
     stats = write_shard([(["a", "b"], ["x", "y"])], _enc, tmp_path / "s.bin", set())
     assert _read(tmp_path / "s.bin") == [120, EOT, 121, EOT]
     assert stats["dropped"] == 0
+
+
+def test_write_shard_calls_on_flush_every_n_tokens(tmp_path):
+    from hallm.data.fineweb import write_shard
+    calls = []
+    write_shard([(["a", "b", "c"], ["xy", "z", "w"])], _enc, tmp_path / "s.bin", set(),
+                on_flush=calls.append, flush_every=2)
+    assert len(calls) == 3  # 3, 2, 2 tokens per doc → a flush after each

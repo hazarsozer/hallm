@@ -21,7 +21,6 @@ import socket
 from pathlib import Path
 
 from hallm.data.fineweb import write_shard
-from hallm.manifest import file_sha256
 
 REPO = "HuggingFaceFW/fineweb-edu"
 PREFIX = "sample/100BT/"
@@ -36,6 +35,38 @@ def _force_ipv4() -> None:
         return _gai(host, port, socket.AF_INET, type, proto, flags)
 
     socket.getaddrinfo = _v4
+
+
+def _download(name: str, rate_mb: float) -> bytes:
+    """Fetch one public shard into memory at a capped rate. Nothing is written to disk for the
+    download, so the only disk traffic is the token bin (fsynced + evicted as it grows)."""
+    import time
+    import urllib.request
+
+    from huggingface_hub import hf_hub_url
+
+    url = hf_hub_url(REPO, name, repo_type="dataset")
+    for attempt in range(5):
+        try:
+            buf, t0 = bytearray(), time.monotonic()
+            with urllib.request.urlopen(url, timeout=60) as r:
+                while chunk := r.read(1 << 20):
+                    buf += chunk
+                    ahead = len(buf) / (rate_mb * 1e6) - (time.monotonic() - t0)
+                    if ahead > 0:
+                        time.sleep(ahead)
+            return bytes(buf)
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(10)
+    raise RuntimeError("unreachable")
+
+
+def _evict(fd: int) -> None:
+    """fsync an open file and drop its written bytes from the page cache."""
+    os.fsync(fd)
+    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
 
 
 def _drop_cache(path: Path) -> None:
@@ -58,6 +89,7 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 4) - 4))
     ap.add_argument("--limit-shards", type=int, default=None, help="process at most N new shards (smoke runs)")
     ap.add_argument("--ipv4", action="store_true")
+    ap.add_argument("--rate-mb", type=float, default=40.0, help="shard download cap in MB/s")
     args = ap.parse_args()
     if args.ipv4:
         _force_ipv4()
@@ -88,8 +120,9 @@ def main() -> None:
             continue
         if args.limit_shards is not None and done_now >= args.limit_shards:
             break
-        p = Path(hf_hub_download(REPO, name, repo_type="dataset", local_dir=tmp))
-        pf = pq.ParquetFile(p)
+        import pyarrow as pa
+
+        pf = pq.ParquetFile(pa.BufferReader(_download(name, args.rate_mb)))
 
         def batches():
             for rb in pf.iter_batches(batch_size=1024, columns=["id", "text"]):
@@ -97,14 +130,13 @@ def main() -> None:
 
         bin_path = out / f"train_{k:03d}.bin"
         part = bin_path.with_suffix(".bin.part")
-        stats = write_shard(batches(), encode_batch, part, exclude)
+        stats = write_shard(batches(), encode_batch, part, exclude, on_flush=_evict, flush_every=4 * 1024 * 1024)
         _drop_cache(part)
         part.rename(bin_path)
         stats["file"] = bin_path.name
-        stats["sha256"] = file_sha256(bin_path)
         progress["shards"][name] = stats
         progress_path.write_text(json.dumps(progress, indent=1) + "\n", encoding="utf-8")
-        p.unlink()
+        del pf
         done_now += 1
         total = sum(s["tokens"] for s in progress["shards"].values())
         print(f"[{len(progress['shards'])}/{len(shards)}] {name}: {stats['tokens']:,} tok, "
