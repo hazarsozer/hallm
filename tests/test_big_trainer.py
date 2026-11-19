@@ -54,3 +54,84 @@ def test_kill_and_resume_matches_uninterrupted(tmp_path):
     for tpp in (4, 8):
         a, b = _final(tmp_path, "full", tpp), _final(tmp_path, "cut", tpp)
         assert all(torch.equal(a[k], b[k]) for k in a)
+
+
+def test_rolling_checkpoints_are_kept_and_bounded(tmp_path):
+    d, h = _data(tmp_path)
+    cfg = _cfg(tmp_path, d, h, "roll")
+    cfg.checkpoint_every, cfg.keep_ckpts, cfg.tpp_points = 1, 3, [16]
+    run(cfg, stop_after_steps=8, device="cpu")
+    names = sorted(p.name for p in (tmp_path / "roll").glob("main*.pt"))
+    assert names == ["main.prev1.pt", "main.prev2.pt", "main.pt"]
+
+
+def test_corrupt_latest_checkpoint_falls_back_and_still_matches(tmp_path):
+    d, h = _data(tmp_path)
+    run(_cfg(tmp_path, d, h, "full"), device="cpu")
+    cfg = _cfg(tmp_path, d, h, "bad")
+    cfg.checkpoint_every = 1
+    run(cfg, stop_after_steps=2, device="cpu")          # inside main, before the first branch
+    (tmp_path / "bad" / "main.pt").write_bytes(b"truncated")
+    run(cfg, device="cpu")
+    for tpp in (4, 8):
+        a, b = _final(tmp_path, "full", tpp), _final(tmp_path, "bad", tpp)
+        assert all(torch.equal(a[k], b[k]) for k in a)
+
+
+def test_wall_time_stop_saves_and_resume_matches(tmp_path):
+    d, h = _data(tmp_path)
+    run(_cfg(tmp_path, d, h, "full"), device="cpu")
+    cfg = _cfg(tmp_path, d, h, "wall")
+    cfg.max_wall_s = 1e-9                                 # stop at the first check of every call
+    for _ in range(40):
+        if run(cfg, device="cpu")["done"] == [0, 1]:
+            break
+    for tpp in (4, 8):
+        a, b = _final(tmp_path, "full", tpp), _final(tmp_path, "wall", tpp)
+        assert all(torch.equal(a[k], b[k]) for k in a)
+
+
+class FakeApi:
+    def __init__(self, fail=False):
+        self.files, self.fail = {}, fail
+
+    def file_exists(self, repo_id, path):
+        return path in self.files
+
+    def upload_file(self, path_or_fileobj, path_in_repo, repo_id, commit_message):
+        if self.fail:
+            raise ConnectionError("no network")
+        with open(path_or_fileobj, "rb") as f:
+            self.files[path_in_repo] = f.read()
+
+
+def test_hub_final_is_add_only_and_rolling_replaces(tmp_path):
+    from hallm.big.hub import HubSync
+
+    api = FakeApi()
+    run_dir = tmp_path / "124M-A2-s1337"
+    run_dir.mkdir()
+    hub = HubSync("org/repo", run_dir, api=api, log=lambda *_: None)
+    (run_dir / "final_tpp4.pt").write_bytes(b"one")
+    hub.final(run_dir / "final_tpp4.pt")
+    hub.flush()
+    (run_dir / "final_tpp4.pt").write_bytes(b"two")
+    hub.final(run_dir / "final_tpp4.pt")
+    (run_dir / "main.pt").write_bytes(b"s1")
+    hub.rolling(run_dir / "main.pt", "latest/main.pt")
+    hub.flush()
+    (run_dir / "main.pt").write_bytes(b"s2")
+    hub.rolling(run_dir / "main.pt", "latest/main.pt")
+    hub.flush()
+    assert api.files["124M-A2-s1337/final_tpp4.pt"] == b"one"
+    assert api.files["124M-A2-s1337/latest/main.pt"] == b"s2"
+
+
+def test_hub_failure_never_stops_training(tmp_path, monkeypatch):
+    import huggingface_hub
+
+    monkeypatch.setattr(huggingface_hub, "HfApi", lambda: FakeApi(fail=True))
+    d, h = _data(tmp_path)
+    cfg = _cfg(tmp_path, d, h, "nonet")
+    cfg.hf_repo = "org/repo"
+    assert run(cfg, device="cpu")["done"] == [0, 1]

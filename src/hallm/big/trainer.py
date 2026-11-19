@@ -64,6 +64,11 @@ class BigConfig:
     data_dir: str = "data/fineweb100bt"
     heldout_dir: str = "data/fineweb"
     out_dir: str = "runs/big/124M-A0-s1337"
+    # safety
+    keep_ckpts: int = 3            # rolling checkpoints kept per phase (X.pt, X.prev1.pt, …)
+    max_wall_s: float = 0.0        # stop cleanly (save + upload) after this many seconds; 0 = never
+    hf_repo: str = ""              # Hub repo for off-cluster copies; "" = off
+    hub_every_s: float = 3 * 3600  # rolling checkpoint upload interval
 
     def model_config(self) -> ModelConfig:
         base = ModelConfig(vocab_size=self.vocab_size, block_size=self.block_size, n_embd=self.n_embd,
@@ -128,6 +133,39 @@ def _atomic_save(obj, path: Path) -> None:
     os.replace(tmp, path)
 
 
+def _prev(path: Path, i: int) -> Path:
+    return path.with_name(f"{path.stem}.prev{i}{path.suffix}")
+
+
+def _rolling_save(obj, path: Path, keep: int) -> None:
+    """Atomic save that keeps the `keep - 1` previous versions as X.prev1.pt, X.prev2.pt, …"""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    torch.save(obj, tmp)
+    if path.exists() and keep > 1:
+        for i in range(keep - 1, 1, -1):
+            if _prev(path, i - 1).exists():
+                os.replace(_prev(path, i - 1), _prev(path, i))
+        os.replace(path, _prev(path, 1))
+    os.replace(tmp, path)
+
+
+def _load_newest_good(path: Path, keep: int, device) -> dict:
+    """Load X.pt, falling back to X.prev1.pt, … if a file is unreadable."""
+    for cand in [path] + [_prev(path, i) for i in range(1, keep)]:
+        if not cand.exists():
+            continue
+        try:
+            return torch.load(cand, map_location=device, weights_only=True)
+        except Exception as e:  # truncated / corrupt file
+            print(f"[ckpt] {cand.name} unreadable ({e!r}); trying an older one")
+    raise FileNotFoundError(f"no readable checkpoint for {path}")
+
+
+def _clear_ckpts(path: Path, keep: int) -> None:
+    for cand in [path] + [_prev(path, i) for i in range(1, keep)]:
+        cand.unlink(missing_ok=True)
+
+
 def _read_state(out: Path) -> dict:
     p = out / "state.json"
     return json.loads(p.read_text()) if p.exists() else {"phase": "main", "done": []}
@@ -151,6 +189,26 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
         out.mkdir(parents=True, exist_ok=True)
         (out / "config.json").write_text(json.dumps(asdict(cfg), indent=1) + "\n")
     _barrier(world)
+
+    hub = None
+    if cfg.hf_repo and rank == 0:
+        from hallm.big.hub import HubSync
+
+        hub = HubSync(cfg.hf_repo, out)
+        if not (out / "main.pt").exists() and not (out / "state.json").exists():
+            got = hub.fetch_latest(out)
+            if got:
+                print(f"[hub] restored {got} from {cfg.hf_repo}")
+    _barrier(world)
+
+    import signal
+
+    t_start = time.time()
+    term = {"flag": False}
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: term.__setitem__("flag", True))
+    except ValueError:  # not the main thread (tests)
+        pass
 
     torch.manual_seed(cfg.seed)
     raw = GPT(cfg.model_config()).to(device)
@@ -184,15 +242,45 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
                                                    "plan": plan}, indent=1) + "\n")
 
     def load(path: Path) -> int:
-        ck = torch.load(path, map_location=device, weights_only=True)
+        ck = _load_newest_good(path, cfg.keep_ckpts, device)
         raw.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
         return int(ck["step"])
 
+    last_hub = {"t": time.time()}
+
+    def to_hub(force: bool = False) -> None:
+        """Rolling off-cluster copy of the newest state (rank 0)."""
+        if hub is None or not (force or time.time() - last_hub["t"] >= cfg.hub_every_s):
+            return
+        for f in ("main.pt", "branch.pt"):
+            hub.rolling(out / f, f"latest/{f}")
+        hub.rolling(out / "state.json", "latest/state.json")
+        for f in ("metrics.jsonl", "config.json", "plan.json"):
+            hub.rolling(out / f)
+        last_hub["t"] = time.time()
+
     def save(path: Path, step: int) -> None:
         if rank == 0:
-            _atomic_save({"model": raw.state_dict(), "opt": opt.state_dict(), "step": step}, path)
+            _rolling_save({"model": raw.state_dict(), "opt": opt.state_dict(), "step": step}, path,
+                          cfg.keep_ckpts)
+            to_hub()
         _barrier(world)
+
+    def should_stop() -> str | None:
+        reason = None
+        if stop_after_steps is not None and taken >= stop_after_steps:
+            reason = "stop_after_steps"
+        elif cfg.max_wall_s and taken >= 1 and time.time() - t_start >= cfg.max_wall_s:  # ≥1 step per job
+            reason = "wall_time"
+        elif term["flag"]:
+            reason = "sigterm"
+        if world > 1:  # every rank must stop at the same step
+            flag = torch.tensor([0 if reason is None else 1], device=device)
+            dist.all_reduce(flag, op=dist.ReduceOp.MAX)
+            if flag.item() and reason is None:
+                reason = "peer"
+        return reason
 
     def log(rec: dict) -> None:
         if rank == 0:
@@ -206,8 +294,14 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
         nonlocal taken
         t0 = time.time()
         for step in range(start, end):
-            if stop_after_steps is not None and taken >= stop_after_steps:
+            reason = should_stop()
+            if reason:
                 save(ckpt, step)
+                if rank == 0:
+                    print(f"[stop] {reason} at {tag} step {step}; state saved, rerun to resume")
+                    to_hub(force=True)
+                    if hub is not None:
+                        hub.flush()
                 return False
             lr = lr_at(step)
             for g in opt.param_groups:
@@ -273,13 +367,19 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
                       for name, arr in (("test", test), ("val", val))
                       for blk in (cfg.block_size, cfg.short_eval_block)}}
             (out / f"result_tpp{b['tpp']:g}.json").write_text(json.dumps(res, indent=1) + "\n")
-            _atomic_save({"model": raw.state_dict(), "model_cfg": asdict(cfg.model_config())},
-                         out / f"final_tpp{b['tpp']:g}.pt")
+            final = out / f"final_tpp{b['tpp']:g}.pt"
+            _atomic_save({"model": raw.state_dict(), "model_cfg": asdict(cfg.model_config())}, final)
             state = {"phase": "main", "done": state["done"] + [i]}
             _write_state(out, state)
-            branch_pt.unlink(missing_ok=True)
+            _clear_ckpts(branch_pt, cfg.keep_ckpts)
+            if hub is not None:
+                hub.final(final)
+                hub.final(out / f"result_tpp{b['tpp']:g}.json")
+                to_hub(force=True)
         _barrier(world)
         state = _read_state(out)
+    if hub is not None:
+        hub.flush()
     return state
 
 
