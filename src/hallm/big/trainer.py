@@ -89,9 +89,10 @@ class BigConfig:
 def _dist() -> tuple[int, int, int]:
     if "WORLD_SIZE" in os.environ and int(os.environ["WORLD_SIZE"]) > 1:
         if not dist.is_initialized():
-            dist.init_process_group("nccl")
+            dist.init_process_group("nccl" if torch.cuda.is_available() else "gloo")
         rank, world, local = dist.get_rank(), dist.get_world_size(), int(os.environ["LOCAL_RANK"])
-        torch.cuda.set_device(local)
+        if torch.cuda.is_available():
+            torch.cuda.set_device(local)
         return rank, world, local
     return 0, 1, 0
 
@@ -216,7 +217,8 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
     if cfg.compile:
         model = torch.compile(model)
     if world > 1:
-        model = torch.nn.parallel.DistributedDataParallel(model, device_ids=[local])
+        model = torch.nn.parallel.DistributedDataParallel(
+            model, device_ids=[local] if device.startswith("cuda") else None)
 
     decay, no_decay = [], []
     for p in raw.parameters():

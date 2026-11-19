@@ -135,3 +135,29 @@ def test_hub_failure_never_stops_training(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, d, h, "nonet")
     cfg.hf_repo = "org/repo"
     assert run(cfg, device="cpu")["done"] == [0, 1]
+
+
+def test_ddp_two_cpu_ranks_finish_and_agree_with_single(tmp_path):
+    """torchrun with 2 gloo ranks (micro_batch m) vs 1 process (micro_batch 2m): same tokens per step,
+    same windows; results must match to float tolerance, and the stop/resume path must work in DDP."""
+    import os
+    import subprocess
+    import sys
+
+    d, h = _data(tmp_path)
+    run(_cfg(tmp_path, d, h, "single"), device="cpu")  # micro_batch 2, accum 2, world 1
+    args = ["--arm", "A2", "--n-layer", "2", "--n-embd", "32", "--n-head", "2", "--block-size", "16",
+            "--vocab-size", "256", "--short-eval-block", "8", "--warmup-steps", "2", "--micro-batch", "1",
+            "--grad-accum", "2", "--tpp-points", "4,8", "--n-params-ref", "64", "--cooldown-frac", "0.25",
+            "--checkpoint-every", "2", "--log-every", "1", "--val-every", "0", "--data-dir", str(d),
+            "--heldout-dir", str(h), "--out-dir", str(tmp_path / "ddp")]
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "1"}
+    cmd = [sys.executable, "-m", "torch.distributed.run", "--nproc_per_node", "2", "--master_port", "29613",
+           "scripts/train_big.py", *args]
+    r = subprocess.run(cmd + ["--stop-after-steps", "3"], env=env, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    for tpp in (4, 8):
+        a, b = _final(tmp_path, "single", tpp), _final(tmp_path, "ddp", tpp)
+        assert all(torch.allclose(a[k], b[k], atol=1e-5, rtol=1e-4) for k in a)
