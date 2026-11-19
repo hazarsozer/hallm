@@ -35,3 +35,17 @@ def test_sequential_calls_on_one_stream_are_disjoint(tmp_path):
     write_until(stream, _enc, tmp_path / "t.bin", 3)
     assert _read(tmp_path / "v.bin") == [97, 97, EOT]
     assert _read(tmp_path / "t.bin") == [98, 98, EOT]
+
+
+def test_write_shard_drops_heldout_ids_and_counts(tmp_path):
+    from hallm.data.fineweb import write_shard
+    stats = write_shard([(["a", "b"], ["xy", "z"]), (["c"], ["w"])], _enc, tmp_path / "s.bin", {"b"})
+    assert _read(tmp_path / "s.bin") == [120, 121, EOT, 119, EOT]
+    assert stats == {"tokens": 5, "docs": 2, "dropped": 1}
+
+
+def test_write_shard_keeps_everything_without_exclusions(tmp_path):
+    from hallm.data.fineweb import write_shard
+    stats = write_shard([(["a", "b"], ["x", "y"])], _enc, tmp_path / "s.bin", set())
+    assert _read(tmp_path / "s.bin") == [120, EOT, 121, EOT]
+    assert stats["dropped"] == 0

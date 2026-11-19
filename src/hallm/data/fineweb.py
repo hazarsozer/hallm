@@ -31,3 +31,22 @@ def write_until(batches: Iterable[list[str]], encode_batch: Callable[[list[str]]
                 if n >= max_tokens:
                     return n
     return n
+
+
+def write_shard(batches: Iterable[tuple[list[str], list[str]]],
+                encode_batch: Callable[[list[str]], list[list[int]]],
+                out_path: str | Path, exclude_ids: frozenset[str] | set[str]) -> dict[str, int]:
+    """Encode one whole source shard (every document, EOT after each) to `out_path`, skipping
+    documents whose id is in `exclude_ids` (the held-out set). `batches` yields (ids, texts) pairs
+    in source order. Returns token, kept-document and dropped-document counts."""
+    tokens = kept = dropped = 0
+    with open(out_path, "wb") as f:
+        for ids, texts in batches:
+            keep = [t for i, t in zip(ids, texts, strict=True) if i not in exclude_ids]
+            dropped += len(texts) - len(keep)
+            for enc in encode_batch(keep):
+                arr = np.asarray(list(enc) + [EOT], dtype=np.uint16)
+                arr.tofile(f)
+                tokens += arr.size
+                kept += 1
+    return {"tokens": tokens, "docs": kept, "dropped": dropped}
