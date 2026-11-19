@@ -26,9 +26,10 @@ done
 echo "== python"
 $PY -c "import torch,sys;print(sys.version.split()[0],'torch',torch.__version__,'cuda',torch.version.cuda,'gpus',torch.cuda.device_count())"
 
-echo "== scratch disks"; ls -ld /YEREL /tmp 2>&1; df -h /YEREL /tmp 2>&1 | tail -n +2
+echo "== scratch disks"; ls -ld /YEREL 2>&1; df -h /YEREL 2>&1 | tail -n +2
 SCR=""
-for base in /YEREL "${TMPDIR:-}" /tmp; do
+for base in /YEREL "$HOME/hallm124/scratch"; do  # UHeM forbids the system temp dir in job scripts
+  mkdir -p "$HOME/hallm124/scratch"
   [ -n "$base" ] && [ -d "$base" ] && [ -w "$base" ] && { SCR=$base/$USER-$SLURM_JOB_ID; break; }
 done
 echo "scratch: ${SCR:-NONE}"; [ -n "$SCR" ] || exit 1

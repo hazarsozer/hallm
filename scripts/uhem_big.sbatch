@@ -25,7 +25,7 @@ PY=$HOME/hallm124/venv/bin/python
 WALL_S=${WALL_S:-$(( 48 * 3600 - 1200 ))}   # keep in step with -t above
 EXTRA=${EXTRA:-}                              # smoke runs: e.g. "--tpp-points 0.5 --out-dir runs/big/_smoke-ARM"
 STORE=$HOME/hallm124/store               # project disk: the size registry must outlive the job
-GROUPS=configs/big/groups-100bt.json
+SHARD_GROUPS=configs/big/groups-100bt.json
 REF=configs/big/reference-sha256-100bt.json
 export HF_TOKEN=$(cat "$HOME/.config/hallm/hf_token")
 export OMP_NUM_THREADS=4
@@ -34,12 +34,12 @@ echo "== $(hostname) $(date)"; nvidia-smi -L; df -h "$HOME" | tail -1
 mkdir -p "$STORE" runs/big-logs
 rm -f "$STORE/STOP"
 
-$PY -m hallm.big.prefetch --store "$STORE" --groups "$GROUPS" --reference "$REF" --seed 1337 \
+$PY -m hallm.big.prefetch --store "$STORE" --groups "$SHARD_GROUPS" --reference "$REF" --seed 1337 \
   --block-size 1024 --ahead 2 --threads 40 --stop-file "$STORE/STOP" \
   >> runs/big-logs/prefetch.log 2>&1 &
 PREFETCH=$!
 
-COMMON="--groups-file $GROUPS --stream-store $STORE --micro-batch 32 --grad-accum 8 --compile true
+COMMON="--groups-file $SHARD_GROUPS --stream-store $STORE --micro-batch 32 --grad-accum 8 --compile true
   --hf-repo hallm-thesis/hallm-124m --max-wall-s $WALL_S --checkpoint-every 500 --val-every 250"
 CUDA_VISIBLE_DEVICES=0,1 $PY -m torch.distributed.run --nproc_per_node 2 --master_port 29500 \
   scripts/train_big.py --arm A0 $COMMON ${EXTRA//ARM/A0} >> runs/big-logs/A0.log 2>&1 &
