@@ -53,4 +53,4 @@ wait $P0 $P2; wait $P0 $P2 2>/dev/null   # a trapped signal ends the first wait 
 touch "$STORE/STOP"; wait $PREFETCH
 echo "== end $(date)"; df -h "$HOME" | tail -1
 grep -h -E "\[stop\]|Error|Traceback|done" runs/big-logs/A0.log runs/big-logs/A2.log | tail -10
-cat runs/big/124M-A0-s1337/state.json runs/big/124M-A2-s1337/state.json 2>/dev/null
+cat runs/big/124M-A0-s1337/state.json runs/big/124M-A2-s1337/state.json 2>/dev/null || true   # absent on smoke runs
