@@ -237,3 +237,21 @@ def test_hub_gets_branch_bases_and_local_finals_are_removed(tmp_path, monkeypatc
         assert f"124M-A2-s1337/final_tpp{tpp}.pt" in keys
         assert not (tmp_path / "124M-A2-s1337" / f"final_tpp{tpp}.pt").exists()
     assert "124M-A2-s1337/latest/main.pt" in keys
+
+
+def test_cursor_follows_newest_checkpoint_after_a_branch(tmp_path, monkeypatch):
+    """Back on main after a branch, the prefetcher must keep windows only from the newest main checkpoint,
+    not from where that main stretch began (the 124M run kept 20 GB of shards that way, 2026-11-20)."""
+    import hallm.big.store as st
+
+    monkeypatch.setattr(st.StreamLoader.__init__, "__defaults__", (0.01, 60.0))
+    calls = []
+    real = st.write_cursor
+    monkeypatch.setattr(st, "write_cursor", lambda s, arm, o, n: (calls.append((o, n)), real(s, arm, o, n))[1])
+    d, h = _data(tmp_path)
+    store, gfile, pf, _ = _stream_setup(tmp_path, "cur")
+    cfg = _cfg(tmp_path, d, h, "cur")
+    cfg.stream_store, cfg.groups_file, cfg.checkpoint_every, cfg.tpp_points = str(store), str(gfile), 1, [2, 8]
+    assert _run_with_prefetch(cfg, pf)["done"] == [0, 1]
+    wps = 1 * cfg.grad_accum * cfg.micro_batch
+    assert max(n - o for o, n in calls) <= 2 * wps, calls

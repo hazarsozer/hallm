@@ -271,7 +271,10 @@ def run(cfg: BigConfig, *, stop_after_steps: int | None = None, device: str | No
         are re-made (sha-checked) when it resumes, which keeps the 25 GB project disk enough."""
         if store is None or rank != 0:
             return
-        oldest = min(kept.get(active["ckpt"], []) + [active["start"], newest_step])
+        # a resume restarts from the oldest kept checkpoint of the active phase; before its first save,
+        # from the phase start. (Taking min with the start kept every shard of a main stretch: 20 GB, 11-20.)
+        ks = kept.get(active["ckpt"], [])
+        oldest = min(min(ks) if ks else active["start"], newest_step)
         write_cursor(store, cfg.arm, oldest * windows_per_step, (newest_step + 1) * windows_per_step)
 
     def to_hub(force: bool = False) -> None:
