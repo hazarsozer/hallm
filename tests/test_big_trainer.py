@@ -69,7 +69,7 @@ def test_corrupt_latest_checkpoint_falls_back_and_still_matches(tmp_path):
     d, h = _data(tmp_path)
     run(_cfg(tmp_path, d, h, "full"), device="cpu")
     cfg = _cfg(tmp_path, d, h, "bad")
-    cfg.checkpoint_every = 1
+    cfg.checkpoint_every, cfg.keep_ckpts = 1, 2              # the fallback needs a previous copy
     run(cfg, stop_after_steps=2, device="cpu")          # inside main, before the first branch
     (tmp_path / "bad" / "main.pt").write_bytes(b"truncated")
     run(cfg, device="cpu")

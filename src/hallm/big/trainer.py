@@ -67,7 +67,7 @@ class BigConfig:
     heldout_dir: str = "data/fineweb"
     out_dir: str = "runs/big/124M-A0-s1337"
     # safety
-    keep_ckpts: int = 2            # rolling checkpoints kept per phase (X.pt, X.prev1.pt, …)
+    keep_ckpts: int = 1            # rolling checkpoints kept per phase (X.pt, X.prev1.pt, …); 1 since 11-20: 124M copies are 1.5 GB and the project disk is 25 GB (atomic saves + Hub latest/ cover corruption)
     max_wall_s: float = 0.0        # stop cleanly (save + upload) after this many seconds; 0 = never
     hf_repo: str = ""              # Hub repo for off-cluster copies; "" = off
     hub_every_s: float = 3 * 3600  # rolling checkpoint upload interval
