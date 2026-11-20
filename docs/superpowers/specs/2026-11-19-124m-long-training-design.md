@@ -55,6 +55,27 @@ one plot with #20); val perplexities; whether A0 is still improving at 640; zero
 LAMBADA, PIQA, ARC-Easy and BLiMP for both arms at every T, with GPT-2 (124M) and GPT-3 Small as
 reference rows (different data and recipes: reference, not comparison).
 
+### Schedule rehearsal (UHeM job 566326, 2026-11-19; rule fixed before the run)
+
+L4 pair, seed 1337, 50k steps on FineWeb-Edu (`data/fineweb`, sha-checked), cosine vs a WSD branch at
+16 tokens/param. Rule: WSD within ±2% of cosine per arm AND the A2 gap moves < 1 pt. **Result: FAIL,
+because WSD is better** (test ppl, context 512):
+
+| | cosine | WSD | WSD vs cosine |
+|---|---|---|---|
+| A0 | 55.07 | 53.47 | −2.9% |
+| A2 | 62.80 | 60.07 | −4.4% |
+| gap g | 14.05% | 12.34% | −1.71 pt |
+
+Not an evaluation artifact: both evaluators (`hallm.eval`, `hallm.big.trainer.eval_ppl`) score all four
+checkpoints within 0.06% of each other (4070, 2026-11-20).
+
+Decision (Hazar, 2026-11-20): keep WSD. Consequences fixed here, before the 124M run:
+- The reading rule above compares WSD points with WSD points only; it is unchanged.
+- Any comparison of 124M gaps with cosine runs (the WikiText ladder, the reuse test, #20's L16 grid)
+  states the measured schedule offset (−1.7 pt at L4, one seed) next to it.
+- If a cross-size claim needs it, the smaller sizes are re-run with WSD (Hazar's stated fallback).
+
 ## 4. What this cannot show
 
 - One seed. The seed SE comes from L16 (#20), not from this size.
