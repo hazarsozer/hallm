@@ -101,3 +101,20 @@ def test_cursor_files_roundtrip(tmp_path):
     write_cursor(tmp_path, "A2", 3, 9)
     assert read_cursors(tmp_path)[0]["oldest"] == 3
     assert Registry(tmp_path).load() == {}
+
+
+def test_loader_keeps_no_map_on_shards_behind_it(tmp_path):
+    """A deleted shard stays on disk while any process maps it (UHeM 11-21: 8 deleted 1.5 GB shards held by the
+    loader's map cache = 10.7 GB the quota counted but du did not). Only the current and next shard may stay mapped."""
+    order = shard_order([list(SIZES)], seed=4)
+    pf = Prefetcher(tmp_path, order, block_size=4, seed=4, prepare=fake_prepare(), ahead=10, log=lambda *_: None)
+    while pf.step():
+        pass
+    ld = StreamLoader(tmp_path, order, block_size=4, seed=4, poll_s=0.01)
+    total = sum(SIZES[n] // 5 for n in order)
+    for g in range(total):
+        ld.window(g)
+    for name in order:
+        shard_file(tmp_path, name).unlink()
+    held = [ln for ln in open("/proc/self/maps") if str(tmp_path) in ln and "(deleted)" in ln]
+    assert len({ln.split()[-2] for ln in held}) <= 2

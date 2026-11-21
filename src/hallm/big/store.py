@@ -108,7 +108,8 @@ class StreamLoader:
                 if time.time() - t0 > self.timeout_s:
                     raise TimeoutError(f"{f} never appeared")
                 time.sleep(self.poll_s)
-            if len(self._mm) > 8:
+            # current + next shard only: a map keeps a deleted shard's space allocated (quota counts it, du not)
+            while len(self._mm) >= 2:
                 self._mm.pop(next(iter(self._mm)))
             self._mm[name] = np.memmap(f, dtype=np.uint16, mode="r")
         return self._mm[name]
