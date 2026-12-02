@@ -11,8 +11,17 @@ the W and the Wᵀ role see the same dequantized values, and the stored-bytes co
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+
 import torch
 import torch.nn as nn
+
+from hallm.data import load_bin
+from hallm.eval import evaluate_perplexity
+from hallm.manifest import _git_commit, file_sha256
+from hallm.train import build_model_from_checkpoint
 
 CONDITIONS = ("fp32", "bf16", "int8", "int4")
 EFFECTIVE_BITS = {"fp32": 32.0, "bf16": 16.0, "int8": 8.125, "int4": 4.125}  # int: +fp16 scale / 128
@@ -67,3 +76,68 @@ def linear_weight_count(model: nn.Module) -> int:
 def stored_bytes(n_weights: int, condition: str) -> int:
     """Bytes to store ``n_weights`` quantized weights, scales included (spec §4)."""
     return int(n_weights * EFFECTIVE_BITS[condition] / 8)
+
+
+# --- per-checkpoint evaluation (spec §5) --------------------------------------------------------
+
+GATE_REL_TOL = 0.001          # fp32 must reproduce the stored test_ppl within 0.1% (spec §5)
+EVAL_BATCH = 8
+_RUN_ID = re.compile(r"L16-(A0|A2)-s(\d+)-fw([124])x")
+
+
+class GateError(RuntimeError):
+    """A pre-registered check failed: stop, report, do not run further conditions."""
+
+
+def parse_run_id(run: str) -> tuple[str, int, int]:
+    m = _RUN_ID.fullmatch(run)
+    if not m:
+        raise ValueError(f"not an L16 FineWeb run id: {run!r}")
+    return m.group(1), int(m.group(2)), int(m.group(3))
+
+
+def evaluate_checkpoint(ckpt: Path, test_bin: Path, ref_json: Path, device,
+                        eval_fn=evaluate_perplexity) -> dict:
+    """All four conditions for one checkpoint, each on a freshly loaded model (spec §5).
+
+    Raises GateError if the test split's sha256 differs from the run's result JSON (before any
+    evaluation) or if fp32 misses the stored test_ppl by more than 0.1% (before any quantized one).
+    """
+    ckpt, test_bin, ref_json = Path(ckpt), Path(test_bin), Path(ref_json)
+    run = ckpt.stem
+    arm, seed, budget = parse_run_id(run)
+    ref = json.loads(ref_json.read_text(encoding="utf-8"))
+    sha = file_sha256(test_bin)
+    if sha != ref["test_split_sha256"]:
+        raise GateError(f"{run}: test split sha256 {sha} != result JSON {ref['test_split_sha256']}")
+    test = load_bin(test_bin)
+
+    ppl: dict[str, float] = {}
+    n_weights = None
+    for cond in CONDITIONS:
+        model, cfg = build_model_from_checkpoint(ckpt, map_location="cpu")
+        model.to(device)
+        apply_condition(model, cond)
+        if n_weights is None:
+            n_weights = linear_weight_count(model)
+        ppl[cond] = round(float(eval_fn(model, test, cfg.block_size, EVAL_BATCH, device)), 4)
+        del model
+        if cond == "fp32":
+            rel = abs(ppl["fp32"] / ref["test_ppl"] - 1.0)
+            if rel > GATE_REL_TOL:
+                raise GateError(f"{run}: fp32 test_ppl {ppl['fp32']} vs stored {ref['test_ppl']} "
+                                f"({rel:.4%} > {GATE_REL_TOL:.1%})")
+
+    dev = torch.device(device)
+    return {
+        "run": run, "arm": arm, "seed": seed, "budget": budget,
+        "ref_test_ppl": ref["test_ppl"],
+        "ppl": ppl,
+        "linear_weights": n_weights,
+        "bytes": {c: stored_bytes(n_weights, c) for c in CONDITIONS},
+        "test_split_sha256": sha,
+        "group_size": GROUP,
+        "git_commit": _git_commit(Path(__file__).resolve().parents[2]),
+        "device_name": torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu",
+        "torch_version": torch.__version__,
+    }

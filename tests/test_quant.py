@@ -143,3 +143,107 @@ def test_byte_counts_s30x2():
     assert stored_bytes(a0, "int4") == 25_952_256
     assert stored_bytes(a2, "int8") == 25_559_040
     assert stored_bytes(a2, "fp32") == 4 * a2
+
+
+# --- Task 2: per-checkpoint evaluation and runner ---------------------------------------------
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from hallm.manifest import file_sha256
+from hallm.model.config import ModelConfig
+from hallm.quant import GateError, evaluate_checkpoint
+from hallm.train import TrainConfig, save_checkpoint
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+TINY = ModelConfig(vocab_size=256, block_size=64, n_embd=128, n_layer=2, n_head=2, ffn_mult=4)
+RUN = "L16-A2-s1338-fw2x"
+
+
+def _fixture(tmp_path: Path, ref_ppl: float = 10.0, sha: str | None = None):
+    torch.manual_seed(3)
+    model = GPT(arm_config(TINY, "A2"))
+    ckpt = tmp_path / f"{RUN}.pt"
+    save_checkpoint(model, arm_config(TINY, "A2"), TrainConfig(), ckpt)
+    test_bin = tmp_path / "test.bin"
+    np.random.default_rng(0).integers(0, 256, 1000, dtype=np.uint16).tofile(test_bin)
+    ref = tmp_path / f"{RUN}.json"
+    ref.write_text(json.dumps({"test_ppl": ref_ppl,
+                               "test_split_sha256": sha or file_sha256(test_bin)}))
+    return model, ckpt, test_bin, ref
+
+
+class _Stub:
+    """Stands in for evaluate_perplexity: records what each condition's model looked like."""
+
+    def __init__(self, values):
+        self.values, self.seen = list(values), []
+
+    def __call__(self, model, data, block_size, batch_size, device):
+        assert (block_size, batch_size) == (64, 8)
+        self.seen.append(model.blocks[0].mlp.w.detach().cpu().clone())
+        return self.values[len(self.seen) - 1]
+
+
+def test_evaluate_checkpoint_order_and_fresh_model(tmp_path):
+    model, ckpt, test_bin, ref = _fixture(tmp_path, ref_ppl=10.0)
+    orig = model.blocks[0].mlp.w.detach().clone()
+    stub = _Stub([10.0, 10.01, 10.2, 11.5])
+    row = evaluate_checkpoint(ckpt, test_bin, ref, "cpu", eval_fn=stub)
+    assert len(stub.seen) == 4
+    assert torch.equal(stub.seen[0], orig)
+    assert torch.equal(stub.seen[1], orig.bfloat16().float())
+    assert torch.equal(stub.seen[2], rtn_fake_quant(orig, 8))   # fresh copy, not bf16's output
+    assert torch.equal(stub.seen[3], rtn_fake_quant(orig, 4))
+    assert row["ppl"] == {"fp32": 10.0, "bf16": 10.01, "int8": 10.2, "int4": 11.5}
+    assert (row["run"], row["arm"], row["seed"], row["budget"]) == (RUN, "A2", 1338, 2)
+    assert row["ref_test_ppl"] == 10.0
+    n = linear_weight_count(model)
+    assert row["linear_weights"] == n
+    assert row["bytes"] == {c: stored_bytes(n, c) for c in ("fp32", "bf16", "int8", "int4")}
+    for k in ("test_split_sha256", "git_commit", "device_name", "torch_version"):
+        assert k in row
+
+
+def test_gate_fails(tmp_path):
+    _, ckpt, test_bin, ref = _fixture(tmp_path, ref_ppl=10.0)
+    stub = _Stub([10.02, 1.0, 1.0, 1.0])        # 0.2% off the stored number
+    with pytest.raises(GateError):
+        evaluate_checkpoint(ckpt, test_bin, ref, "cpu", eval_fn=stub)
+    assert len(stub.seen) == 1
+
+
+def test_gate_passes_within_tolerance(tmp_path):
+    _, ckpt, test_bin, ref = _fixture(tmp_path, ref_ppl=10.0)
+    row = evaluate_checkpoint(ckpt, test_bin, ref, "cpu", eval_fn=_Stub([10.009, 1, 1, 1]))
+    assert row["ppl"]["fp32"] == 10.009
+
+
+def test_sha_mismatch(tmp_path):
+    _, ckpt, test_bin, ref = _fixture(tmp_path, sha="0" * 64)
+    stub = _Stub([10.0] * 4)
+    with pytest.raises(GateError):
+        evaluate_checkpoint(ckpt, test_bin, ref, "cpu", eval_fn=stub)
+    assert stub.seen == []
+
+
+def test_runner_skips_existing(tmp_path):
+    from scripts import run_quant
+
+    out = tmp_path / "results" / "quant" / f"{RUN}.json"
+    out.parent.mkdir(parents=True)
+    out.write_text('{"keep": true}')
+    assert run_quant.main(["--root", str(tmp_path), "--runs", RUN]) == 0
+    assert out.read_text() == '{"keep": true}'
+
+
+def test_runner_default_runs():
+    from scripts import run_quant
+
+    runs = run_quant.default_runs()
+    assert len(runs) == 18 and len(set(runs)) == 18
+    assert "L16-A0-s1337-fw1x" in runs and "L16-A2-s1339-fw4x" in runs
