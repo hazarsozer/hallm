@@ -69,7 +69,8 @@ BLiMP, per-position and per-frequency loss, copy gain), synthetic reasoning (Tra
 HellaSwag, ARC-Easy and PIQA with 95% CIs.
 
 **Out:** products, UI, deployment and serving; quantization, pruning and distillation experiments
-(future work only); conversational or post-trained evaluation (it would read at chance at this scale
+(future work only; one exception, asked for by the advisor: post-training RTN quantization of the L16
+FineWeb-Edu models, spec 2026-12-02); conversational or post-trained evaluation (it would read at chance at this scale
 and prove nothing).
 
 ## 5. What counts as success

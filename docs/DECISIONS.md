@@ -9,6 +9,13 @@ to follow.
 
 ---
 
+### 2026-12-02 — Scope exception: one post-training quantization check (advisor request)
+PROJECT.md §4 had quantization out of scope (future work). Prof. Töreyin asked for it on 2026-12-02,
+so one experiment is let in: round-to-nearest weight quantization of the 18 L16 FineWeb-Edu checkpoints,
+no training. It puts W+Wᵀ next to the standard way of shrinking a model (fewer bits instead of fewer
+stored numbers) and asks whether sharing makes a model more fragile to it. Other quantization methods,
+pruning and distillation stay out. Detail: `docs/superpowers/specs/2026-12-02-rtn-quantization-design.md`.
+
 ### 2026-10-12 — WITHDRAWN: the first Track 2 pilot and its validity check; the task is replaced
 The 2026-09-18 p-hop pilot (shallow 54.8%, deep 87.7%, looped 85.0% at p=4; "validity check passes")
 measured a shortcut. Its generator drew each hop's landing position uniformly from the room left in a

@@ -3,6 +3,12 @@
 What happened, newest first, one entry per study or milestone. Results live in RESULTS.md, reasons in
 docs/DECISIONS.md. This file is the timeline that connects them.
 
+## 2026-12-02 — RTN quantization of the L16 FineWeb models pre-registered (Alper)
+- Prof. Töreyin asked for a quantization check after sharing the survey *Mixed-Precision Quantization
+  for Language Models*. Post-training RTN (int8, int4, groups of 128) on the 18 existing L16 FineWeb-Edu
+  checkpoints, no training: at matched memory, is W+Wᵀ or fewer bits better, and is the shared model more
+  fragile to quantization? Spec `docs/superpowers/specs/2026-12-02-rtn-quantization-design.md`.
+
 ## 2026-11-20 — L16 FineWeb-Edu budget grid run: shrinks (Alper)
 - 18 runs on UHeM (jobs 566271, 566503, 566504), 0 failed, ~5,570 CPU-h (estimate ~6,100) plus a
   ~53 CPU-h benchmark (566232). W+Wᵀ's cost at L16 falls from 15.13% (0.24 passes) to 13.06% to 12.16%
