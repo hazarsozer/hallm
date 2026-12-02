@@ -12,6 +12,7 @@ the W and the Wᵀ role see the same dequantized values, and the stored-bytes co
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -210,3 +211,43 @@ def q2_cells(rows: list[dict]) -> list[dict]:
             f = {s: degradation(idx["A2", s], bits) - degradation(idx["A0", s], bits) for s in SEEDS}
             out.append({"bits": bits, "budget": b, **_cell(f, Q2_LABELS)})
     return out
+
+
+# --- result files ------------------------------------------------------------------------------
+
+SESSION_KEYS = ("git_commit", "device_name", "torch_version", "group_size")
+
+
+def write_json_atomic(path: Path, obj: dict) -> None:
+    """Write via a temp file + os.replace, so an interrupted run never leaves a truncated JSON
+    that a later run would skip as 'exists'."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_quant_rows(d: Path) -> list[dict]:
+    """The 18 result rows, strictly: every *.json must be a full L16 run id whose ``run`` field
+    matches its file name, no (arm, seed, budget) twice, exactly 18 rows, all from one measurement
+    session (same commit, device, torch, group size). Anything else raises instead of reading."""
+    rows, seen = [], set()
+    for p in sorted(Path(d).glob("*.json")):
+        if not _RUN_ID.fullmatch(p.stem):
+            raise ValueError(f"unexpected file in {d}: {p.name}")
+        row = json.loads(p.read_text(encoding="utf-8"))
+        if row.get("run") != p.stem:
+            raise ValueError(f"{p.name}: run field {row.get('run')!r} does not match the file name")
+        key = (row["arm"], row["seed"], row["budget"])
+        if key in seen:
+            raise ValueError(f"duplicate {key} in {d}")
+        seen.add(key)
+        rows.append(row)
+    if len(rows) != 2 * len(SEEDS) * len(BUDGETS):
+        raise ValueError(f"expected 18 result files in {d}, found {len(rows)}")
+    for k in SESSION_KEYS:
+        values = {str(r.get(k)) for r in rows}
+        if len(values) != 1:
+            raise ValueError(f"rows come from different sessions: {k} = {sorted(values)}")
+    return rows

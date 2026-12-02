@@ -7,7 +7,6 @@ and the descriptive tables (§7) from results/quant/*.json. Prints labels only, 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -15,16 +14,14 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
 from hallm.quant import (  # noqa: E402
-    BUDGETS, CONDITIONS, SEEDS, degradation, mean_se, q1_cells, q2_cells,
+    BUDGETS, CONDITIONS, SEEDS, SESSION_KEYS, degradation, load_quant_rows, mean_se, q1_cells,
+    q2_cells,
 )
 
 
-def load_rows(d: Path) -> list[dict]:
-    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("L16-*.json"))]
-
-
 def render(rows: list[dict]) -> str:
-    out = ["## Q1 — matched memory (m, % = 100·(A0 quantized − A2) / A2)", "",
+    out = ["Session: " + ", ".join(f"{k} {rows[0][k]}" for k in SESSION_KEYS), "",
+           "## Q1 — matched memory (m, % = 100·(A0 quantized − A2) / A2)", "",
            "| pair | budget | A0 vs A2 | " + " | ".join(f"s{s}" for s in SEEDS) + " | mean ± SE | verdict |",
            "|---|---|---|" + "---|" * len(SEEDS) + "---|---|"]
     for c in q1_cells(rows):
@@ -59,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dir", type=Path, default=REPO / "results" / "quant")
     args = ap.parse_args(argv)
-    print(render(load_rows(args.dir)))
+    print(render(load_quant_rows(args.dir)))
     return 0
 
 

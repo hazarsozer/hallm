@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO / "src"))
 import torch  # noqa: E402
 
 from hallm.manifest import file_sha256  # noqa: E402
-from hallm.quant import evaluate_checkpoint  # noqa: E402
+from hallm.quant import evaluate_checkpoint, write_json_atomic  # noqa: E402
 
 
 def default_runs() -> list[str]:
@@ -86,8 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         ckpt, ref, out = _paths(root, run)
         print(f"[{i}/{len(todo)}] {run} on {device}", flush=True)
         row = evaluate_checkpoint(ckpt, test_bin, ref, device)   # GateError propagates: stop
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(row, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_json_atomic(out, row)
         print(f"        {row['ppl']}", flush=True)
     return 0
 

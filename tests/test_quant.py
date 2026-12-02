@@ -314,11 +314,62 @@ def test_missing_seed_refuses():
 def test_read_quant_renders(tmp_path, capsys):
     from scripts import read_quant
 
-    for r in _rows(a0={"fp32": 99, "bf16": 99, "int8": 99.5, "int4": 104},
-                   a2={"fp32": 100, "bf16": 100, "int8": 101, "int4": 120}):
-        run = f"L16-{r['arm']}-s{r['seed']}-fw{r['budget']}x"
-        (tmp_path / f"{run}.json").write_text(json.dumps({**r, "run": run, "ref_test_ppl": r["ppl"]["fp32"]}))
+    _write_grid(tmp_path)
     assert read_quant.main(["--dir", str(tmp_path)]) == 0
     text = capsys.readouterr().out
     assert "Fewer bits wins" in text and "Sharing is more fragile" in text
     assert text.count("| L16-") == 18
+
+
+# --- final-review fixes ---------------------------------------------------------------------------
+
+from hallm.quant import load_quant_rows, write_json_atomic
+
+_SESSION = {"git_commit": "abc", "device_name": "GPU", "torch_version": "2.x", "group_size": 128}
+
+
+def _write_grid(d: Path, **override) -> None:
+    for r in _rows(a0={"fp32": 99, "bf16": 99, "int8": 99, "int4": 104},
+                   a2={"fp32": 100, "bf16": 100, "int8": 101, "int4": 120}):
+        run = f"L16-{r['arm']}-s{r['seed']}-fw{r['budget']}x"
+        (d / f"{run}.json").write_text(json.dumps({**r, **_SESSION, **override, "run": run,
+                                                  "ref_test_ppl": r["ppl"]["fp32"]}))
+
+
+def test_load_rows_ignores_nothing_and_rejects_stray_file(tmp_path):
+    _write_grid(tmp_path)
+    assert len(load_quant_rows(tmp_path)) == 18
+    (tmp_path / "L16-A0-s1337-fw4x.old.json").write_text(
+        (tmp_path / "L16-A0-s1337-fw4x.json").read_text())
+    with pytest.raises(ValueError, match="old"):
+        load_quant_rows(tmp_path)
+
+
+def test_load_rows_rejects_run_mismatch_and_count(tmp_path):
+    _write_grid(tmp_path)
+    p = tmp_path / "L16-A0-s1337-fw4x.json"
+    row = json.loads(p.read_text())
+    row["run"] = "L16-A0-s1338-fw4x"
+    p.write_text(json.dumps(row))
+    with pytest.raises(ValueError, match="run"):
+        load_quant_rows(tmp_path)
+    p.unlink()
+    with pytest.raises(ValueError, match="18"):
+        load_quant_rows(tmp_path)
+
+
+def test_load_rows_rejects_mixed_sessions(tmp_path):
+    _write_grid(tmp_path)
+    p = tmp_path / "L16-A2-s1339-fw1x.json"
+    row = json.loads(p.read_text())
+    row["device_name"] = "other GPU"
+    p.write_text(json.dumps(row))
+    with pytest.raises(ValueError, match="device_name"):
+        load_quant_rows(tmp_path)
+
+
+def test_write_json_atomic(tmp_path):
+    out = tmp_path / "sub" / "x.json"
+    write_json_atomic(out, {"a": 1})
+    assert json.loads(out.read_text()) == {"a": 1}
+    assert [p.name for p in out.parent.iterdir()] == ["x.json"]
