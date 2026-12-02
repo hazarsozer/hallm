@@ -1,0 +1,145 @@
+"""RTN fake-quantization (spec 2026-12-02-rtn-quantization-design.md)."""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import replace
+
+import pytest
+import torch
+
+from hallm.model import GPT
+from hallm.model.config import SHAPES, arm_config
+from hallm.quant import (
+    apply_condition,
+    linear_weight_count,
+    quantized_param_names,
+    rtn_fake_quant,
+    stored_bytes,
+)
+
+
+def _groups(t: torch.Tensor, group: int = 128) -> torch.Tensor:
+    return t.reshape(-1, group)
+
+
+def _fp16_scale(w: torch.Tensor, bits: int, group: int = 128) -> torch.Tensor:
+    qmax = 2 ** (bits - 1) - 1
+    return (_groups(w, group).abs().amax(dim=1, keepdim=True) / qmax).half().float()
+
+
+def _small(arm: str, n_layer: int = 2) -> GPT:
+    torch.manual_seed(0)
+    return GPT(arm_config(replace(SHAPES["s30x2"], n_layer=n_layer), arm))
+
+
+@pytest.mark.parametrize("bits", [4, 8])
+def test_rtn_int_range_and_error_bound(bits):
+    torch.manual_seed(1)
+    w = torch.randn(64, 256) * 0.02
+    wq = rtn_fake_quant(w, bits)
+    assert wq.shape == w.shape and wq.dtype == w.dtype
+    s = _fp16_scale(w, bits)
+    q = _groups(wq) / s
+    qmax = 2 ** (bits - 1) - 1
+    assert torch.allclose(q, q.round(), atol=1e-4)
+    assert q.abs().max() <= qmax + 1e-4
+    err = (_groups(wq) - _groups(w)).abs()
+    assert (err <= s / 2 + 1e-6).all()
+
+
+def test_rtn_groups_along_last_dim():
+    torch.manual_seed(2)
+    w = torch.randn(2, 256) * 0.01
+    w[:, :128] *= 1000.0
+    wq = rtn_fake_quant(w, 4)
+    s_small = _fp16_scale(w, 4)[1::2]          # second group of each row: the small columns
+    err_small = (wq[:, 128:] - w[:, 128:]).abs()
+    assert (err_small <= s_small / 2 + 1e-7).all()
+    # a scale shared with the large group would be ~1000x coarser and zero the small weights
+    assert (wq[:, 128:] != 0).any()
+
+
+def test_rtn_zero_group():
+    w = torch.zeros(4, 128)
+    wq = rtn_fake_quant(w, 4)
+    assert torch.equal(wq, torch.zeros_like(w))
+    assert not torch.isnan(wq).any()
+
+
+def test_rtn_rejects_bad_group():
+    with pytest.raises(ValueError):
+        rtn_fake_quant(torch.randn(4, 100), 4)
+
+
+def test_quantized_names_a0_a2():
+    a0 = quantized_param_names(_small("A0"))
+    a2 = quantized_param_names(_small("A2"))
+    exp_a0 = [f"blocks.{i}.{n}" for i in range(2) for n in (
+        "attn.q.weight", "attn.k.weight", "attn.v.weight", "attn.proj.weight",
+        "mlp.fc.weight", "mlp.proj.weight")]
+    exp_a2 = [f"blocks.{i}.{n}" for i in range(2) for n in ("attn.w_q", "attn.w_kv", "mlp.w")]
+    assert sorted(a0) == sorted(exp_a0)
+    assert sorted(a2) == sorted(exp_a2)
+    for names in (a0, a2):
+        assert not any(("tok_emb" in n) or ("head" in n) or ("ln" in n) for n in names)
+
+
+def test_shared_tensor_quantized_once():
+    m = _small("A2")
+    m.eval()
+    orig = m.blocks[0].mlp.w.detach().clone()
+    manual = copy.deepcopy(m)
+    with torch.no_grad():
+        for name, p in manual.named_parameters():
+            if name in quantized_param_names(manual):
+                p.copy_(rtn_fake_quant(p, 4))
+    apply_condition(m, "int4")
+    assert torch.equal(m.blocks[0].mlp.w, rtn_fake_quant(orig, 4))
+    x = torch.randint(0, 50257, (2, 16))
+    with torch.no_grad():
+        assert torch.equal(m(x)[0], manual(x)[0])
+
+
+@pytest.mark.parametrize("cond", ["int4", "bf16"])
+def test_embeddings_untouched(cond):
+    m = _small("A0")
+    tok = m.tok_emb.weight.detach().clone()
+    pos = m.pos_emb.weight.detach().clone()
+    apply_condition(m, cond)
+    assert torch.equal(m.tok_emb.weight, tok)
+    assert torch.equal(m.head.weight, tok)
+    assert torch.equal(m.pos_emb.weight, pos)
+
+
+def test_bf16_condition():
+    m = _small("A2")
+    before = {n: p.detach().clone() for n, p in m.named_parameters()}
+    apply_condition(m, "bf16")
+    q = set(quantized_param_names(m))
+    for n, p in m.named_parameters():
+        if n in q:
+            assert torch.equal(p, before[n].bfloat16().float())
+        else:
+            assert torch.equal(p, before[n])
+    m2 = _small("A2")
+    before2 = {n: p.detach().clone() for n, p in m2.named_parameters()}
+    apply_condition(m2, "fp32")
+    assert all(torch.equal(p, before2[n]) for n, p in m2.named_parameters())
+
+
+def test_apply_condition_rejects_unknown():
+    with pytest.raises(ValueError):
+        apply_condition(_small("A0"), "int3")
+
+
+def test_byte_counts_s30x2():
+    a0 = linear_weight_count(GPT(arm_config(SHAPES["s30x2"], "A0")))
+    a2 = linear_weight_count(GPT(arm_config(SHAPES["s30x2"], "A2")))
+    assert a0 == 50_331_648
+    assert a2 == 25_165_824
+    assert stored_bytes(a0, "int8") == 51_118_080
+    assert stored_bytes(a2, "bf16") == 50_331_648
+    assert stored_bytes(a0, "int4") == 25_952_256
+    assert stored_bytes(a2, "int8") == 25_559_040
+    assert stored_bytes(a2, "fp32") == 4 * a2
