@@ -247,3 +247,78 @@ def test_runner_default_runs():
     runs = run_quant.default_runs()
     assert len(runs) == 18 and len(set(runs)) == 18
     assert "L16-A0-s1337-fw1x" in runs and "L16-A2-s1339-fw4x" in runs
+
+
+# --- Task 3: pre-registered reading rules (spec §6) ---------------------------------------------
+
+from hallm.quant import q1_cells, q2_cells, verdict
+
+
+def _rows(a0: dict, a2: dict, seeds=(1337, 1338, 1339), budgets=(1, 2, 4)) -> list[dict]:
+    return [{"arm": arm, "seed": s, "budget": b, "ppl": dict(p)}
+            for b in budgets for s in seeds for arm, p in (("A0", a0), ("A2", a2))]
+
+
+def test_verdict_rules():
+    assert verdict([-1, -1.1, -0.9]) == "neg"
+    assert verdict([1, 1.2, 0.8]) == "pos"
+    assert verdict([-1, 0.5, -2]) == "none"          # sign mixed
+    assert verdict([-0.1, -5, -0.1]) == "none"       # |mean| <= 2 SE
+    with pytest.raises(ValueError):
+        verdict([1.0, 2.0])
+
+
+def test_q1_formula():
+    rows = _rows(a0={"fp32": 99, "bf16": 99, "int8": 99, "int4": 104},
+                 a2={"fp32": 100, "bf16": 100, "int8": 101, "int4": 120})
+    cells = {(c["pair"], c["budget"]): c for c in q1_cells(rows)}
+    assert len(cells) == 6
+    p1 = cells[("P1", 4)]
+    assert p1["per_seed"] == {1337: -1.0, 1338: -1.0, 1339: -1.0}   # A0@int8 99 vs A2@bf16 100
+    assert p1["label"] == "Fewer bits wins"
+    p2 = cells[("P2", 4)]                                            # A0@int4 104 vs A2@int8 101
+    assert p2["per_seed"][1337] == pytest.approx(100 * 3 / 101)
+    assert p2["label"] == "Sharing wins"
+
+
+def test_q1_inconclusive_label():
+    rows = _rows(a0={"fp32": 1, "bf16": 1, "int8": 100, "int4": 1},
+                 a2={"fp32": 1, "bf16": 100, "int8": 1, "int4": 1})
+    assert {c["label"] for c in q1_cells(rows) if c["pair"] == "P1"} == {"Inconclusive"}
+
+
+def test_q2_formula():
+    rows = _rows(a0={"fp32": 100, "bf16": 100, "int8": 100, "int4": 101},
+                 a2={"fp32": 100, "bf16": 100, "int8": 100, "int4": 103})
+    cells = {(c["bits"], c["budget"]): c for c in q2_cells(rows)}
+    assert len(cells) == 6
+    c = cells[("int4", 4)]
+    assert c["per_seed"][1338] == pytest.approx(2.0)
+    assert c["label"] == "Sharing is more fragile"
+    assert cells[("int8", 1)]["label"] == "No difference shown"
+    rows_r = _rows(a0={"fp32": 100, "bf16": 100, "int8": 100, "int4": 103},
+                   a2={"fp32": 100, "bf16": 100, "int8": 100, "int4": 101})
+    assert {c["label"] for c in q2_cells(rows_r) if c["bits"] == "int4"} == {"Sharing is more robust"}
+
+
+def test_missing_seed_refuses():
+    rows = _rows(a0={"fp32": 1, "bf16": 1, "int8": 1, "int4": 1},
+                 a2={"fp32": 1, "bf16": 1, "int8": 1, "int4": 1})
+    rows = [r for r in rows if not (r["budget"] == 2 and r["seed"] == 1339 and r["arm"] == "A2")]
+    with pytest.raises(ValueError, match="budget 2"):
+        q1_cells(rows)
+    with pytest.raises(ValueError, match="budget 2"):
+        q2_cells(rows)
+
+
+def test_read_quant_renders(tmp_path, capsys):
+    from scripts import read_quant
+
+    for r in _rows(a0={"fp32": 99, "bf16": 99, "int8": 99.5, "int4": 104},
+                   a2={"fp32": 100, "bf16": 100, "int8": 101, "int4": 120}):
+        run = f"L16-{r['arm']}-s{r['seed']}-fw{r['budget']}x"
+        (tmp_path / f"{run}.json").write_text(json.dumps({**r, "run": run, "ref_test_ppl": r["ppl"]["fp32"]}))
+    assert read_quant.main(["--dir", str(tmp_path)]) == 0
+    text = capsys.readouterr().out
+    assert "Fewer bits wins" in text and "Sharing is more fragile" in text
+    assert text.count("| L16-") == 18

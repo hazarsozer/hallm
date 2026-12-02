@@ -141,3 +141,72 @@ def evaluate_checkpoint(ckpt: Path, test_bin: Path, ref_json: Path, device,
         "device_name": torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu",
         "torch_version": torch.__version__,
     }
+
+
+# --- reading rules (spec §6, pre-registered; written before any result existed) -----------------
+
+SEEDS = (1337, 1338, 1339)
+BUDGETS = (1, 2, 4)
+PAIRS = {"P1": ("int8", "bf16"), "P2": ("int4", "int8")}   # (A0 condition, A2 condition)
+Q1_LABELS = {"neg": "Fewer bits wins", "pos": "Sharing wins", "none": "Inconclusive"}
+Q2_LABELS = {"pos": "Sharing is more fragile", "neg": "Sharing is more robust",
+             "none": "No difference shown"}
+
+
+def mean_se(values: list[float]) -> tuple[float, float]:
+    """Mean and SE = sample SD / sqrt(n)."""
+    t = torch.tensor(values, dtype=torch.float64)
+    return float(t.mean()), float(t.std(unbiased=True) / len(values) ** 0.5)
+
+
+def verdict(values: list[float]) -> str:
+    """'neg' / 'pos' if every seed has that sign AND |mean| > 2 SE, else 'none' (spec §6)."""
+    if len(values) != 3:
+        raise ValueError(f"need exactly 3 paired seeds, got {len(values)}")
+    mean, se = mean_se(values)
+    if all(v < 0 for v in values) and abs(mean) > 2 * se:
+        return "neg"
+    if all(v > 0 for v in values) and abs(mean) > 2 * se:
+        return "pos"
+    return "none"
+
+
+def _index(rows: list[dict], cell: str, budget: int) -> dict[tuple[str, int], dict]:
+    idx = {(r["arm"], r["seed"]): r["ppl"] for r in rows if r["budget"] == budget}
+    missing = [f"{a} s{s}" for s in SEEDS for a in ("A0", "A2") if (a, s) not in idx]
+    if missing:
+        raise ValueError(f"{cell} budget {budget}: missing {', '.join(missing)}; no verdict")
+    return idx
+
+
+def _cell(per_seed: dict[int, float], labels: dict[str, str]) -> dict:
+    vals = [per_seed[s] for s in SEEDS]
+    mean, se = mean_se(vals)
+    return {"per_seed": per_seed, "mean": mean, "se": se, "label": labels[verdict(vals)]}
+
+
+def q1_cells(rows: list[dict]) -> list[dict]:
+    """Q1, matched memory: m = 100·(ppl[A0 quantized] − ppl[A2 side]) / ppl[A2 side]."""
+    out = []
+    for pair, (c0, c2) in PAIRS.items():
+        for b in BUDGETS:
+            idx = _index(rows, pair, b)
+            m = {s: 100 * (idx["A0", s][c0] - idx["A2", s][c2]) / idx["A2", s][c2] for s in SEEDS}
+            out.append({"pair": pair, "budget": b, "a0": c0, "a2": c2, **_cell(m, Q1_LABELS)})
+    return out
+
+
+def degradation(ppl: dict, bits: str) -> float:
+    """deg = 100·(ppl[bits] − ppl[bf16]) / ppl[bf16] (spec §6)."""
+    return 100 * (ppl[bits] - ppl["bf16"]) / ppl["bf16"]
+
+
+def q2_cells(rows: list[dict]) -> list[dict]:
+    """Q2, fragility: F = deg(A2) − deg(A0), percentage points."""
+    out = []
+    for bits in ("int8", "int4"):
+        for b in BUDGETS:
+            idx = _index(rows, bits, b)
+            f = {s: degradation(idx["A2", s], bits) - degradation(idx["A0", s], bits) for s in SEEDS}
+            out.append({"bits": bits, "budget": b, **_cell(f, Q2_LABELS)})
+    return out
