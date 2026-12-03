@@ -1,0 +1,25 @@
+{
+  "arm": "A0",
+  "budget": 2,
+  "bytes": {
+    "bf16": 100663296,
+    "fp32": 201326592,
+    "int4": 25952256,
+    "int8": 51118080
+  },
+  "device_name": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+  "git_commit": "2a8517e93fe7e5a70d9bf8758cd245340d2df4f4",
+  "group_size": 128,
+  "linear_weights": 50331648,
+  "ppl": {
+    "bf16": 40.6713,
+    "fp32": 40.6712,
+    "int4": 43.2522,
+    "int8": 40.6788
+  },
+  "ref_test_ppl": 40.6712,
+  "run": "L16-A0-s1337-fw2x",
+  "seed": 1337,
+  "test_split_sha256": "ed992264dc5a47370beaf076a0293e49dca4ee49538ae97b04f710f4729719ca",
+  "torch_version": "2.13.0+cu130"
+}

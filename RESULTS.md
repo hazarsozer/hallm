@@ -376,6 +376,40 @@ three seeds, all 18 runs on UHeM A100s. `max_steps` is the only change to the re
 **Caveats.** One size, one seed set, ≤ 1 pass, a cosine schedule per budget. Where the cost stops
 falling is not measured. Says nothing about 124M.
 
+## Experiment 13 — RTN quantization: W+Wᵀ vs fewer bits at matched memory (2026-12-03)
+
+Advisor-requested (Prof. Töreyin). Post-training round-to-nearest quantization (symmetric, groups of 128,
+fp16 scales) of the non-embedding linear weights of Experiment 12's 18 checkpoints, at bf16, int8 and
+int4. No training; 72 evaluations on the local RTX 3070 Ti. Spec:
+`docs/superpowers/specs/2026-12-02-rtn-quantization-design.md` (PR #25). Outcome:
+`docs/analysis/2026-12-03-rtn-quant-outcome.md`. The fp32 gate passes in all 18 (stored test_ppl
+reproduced exactly).
+
+**Q1, matched memory** (m = A0 quantized vs A2, % test_ppl; negative = fewer bits better; A0 has 1.6%
+more bytes in both pairs):
+
+| pair (bytes) | 1× | 2× | 4× | verdict |
+|---|---|---|---|---|
+| P1: A0@int8 vs A2@bf16 (~51 MB) | −13.13 ± 0.16 | −11.54 ± 0.29 | −10.83 ± 0.20 | Fewer bits wins (all 3) |
+| P2: A0@int4 vs A2@int8 (~26 MB) | −8.20 ± 0.28 | −5.93 ± 0.29 | −3.66 ± 0.34 | Fewer bits wins (all 3) |
+
+**Q2, fragility** (F = deg(A2) − deg(A0), percentage points; positive = sharing loses more):
+
+| bits | 1× | 2× | 4× | verdicts |
+|---|---|---|---|---|
+| int8 | +0.025 ± 0.006 | +0.023 ± 0.017 | +0.032 ± 0.012 | more fragile, no difference, more fragile |
+| int4 | +8.09 ± 0.44 | +12.15 ± 2.57 | +25.46 ± 7.60 | Sharing is more fragile (all 3) |
+
+- **Pre-registered rules: fewer bits wins** in all 6 Q1 cells; **sharing is more fragile** in 5 of 6 Q2
+  cells, including the int4 4× headline.
+- int8 is near lossless for both arms (< 0.06%); the int8 fragility verdicts are real in sign but tiny in
+  size. At int4 the 4× models lose 8.1% (A0) and 33.6% (A2), and A2's loss varies by seed (23–48%).
+- Both arms lose more at int4 the longer they are trained (A0 5.7 → 8.1%, A2 13.8 → 33.6%). bf16 is
+  lossless (< 0.01%).
+
+**Caveats.** One size, one dataset, one quantizer (RTN). Calibration-based methods (GPTQ, AWQ) may
+narrow the int4 gap. Which matrices make A2 fragile is not tested.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
@@ -425,7 +459,10 @@ context — not serving memory in general.
    passes to 12.4% at 20 (L4, 3 seeds). Reuse and training length are not separated.
 11. **It also shrinks without repeated data** (Experiment 12): at L16 on FineWeb-Edu, from 15.1% at
    0.24 passes to 12.2% at 0.95 (3 seeds). Longer training, not reuse, is enough.
-12. Still open: the other two reasoning tasks (addition, binding chains) and the 124M rung. The program:
+12. **As a way to shrink stored weights, quantization beats W+Wᵀ** (Experiment 13): at matched
+   bytes, the unshared model at fewer bits wins at every budget (RTN, L16, 3 seeds), and the shared
+   model is more fragile at int4. One size, one quantizer.
+13. Still open: the other two reasoning tasks (addition, binding chains) and the 124M rung. The program:
    docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
 
 ## Caveats & follow-ups
