@@ -3,6 +3,14 @@
 What happened, newest first, one entry per study or milestone. Results live in RESULTS.md, reasons in
 docs/DECISIONS.md. This file is the timeline that connects them.
 
+## 2026-12-03 — RTN quantization run: fewer bits wins, sharing more fragile (Alper)
+- 72 evaluations (18 checkpoints × fp32/bf16/int8/int4) on the local RTX 3070 Ti, 2 h 54 min; the fp32
+  gate passes in all 18. At matched memory the unshared model at fewer bits beats W+Wᵀ in every cell
+  (4×: −10.8% at ~51 MB, −3.7% at ~26 MB). At int4 W+Wᵀ loses far more (4×: 33.6% vs 8.1%); at int8
+  both are near lossless. RESULTS.md Experiment 13, `docs/analysis/2026-12-03-rtn-quant-outcome.md`.
+- A first launch ran on the CPU (`uv run` had re-synced the CPU-only torch wheel) and was stopped with no
+  result written; the CUDA wheel was reinstalled and the run restarted with `uv run --no-sync`.
+
 ## 2026-12-02 — RTN quantization of the L16 FineWeb models pre-registered (Alper)
 - Prof. Töreyin asked for a quantization check after sharing the survey *Mixed-Precision Quantization
   for Language Models*. Post-training RTN (int8, int4, groups of 128) on the 18 existing L16 FineWeb-Edu
