@@ -483,6 +483,24 @@ Experiment 13's quantizer and questions on the 12 checkpoints of Experiment 14 (
 **Caveats.** One seed; RTN only. A calibration-based int4 quantizer would likely shrink A0's int4 loss and may move
 the P2 cells back; not tested.
 
+## Experiment 17 — Quantizer robustness at 124M (E1, 2026-12-14)
+
+Does Experiment 16's P2 flip survive better int4 rounding? Asymmetric g128, symmetric g64 and g32, and an MSE clip
+search, on the 160 and 640 checkpoints, plus GPT-2 124M under Exp 16's quantizer. Spec
+`docs/superpowers/specs/2026-12-14-e1-quantizer-robustness-124m-design.md` (+ amendment §4a); outcome
+`docs/analysis/2026-12-14-e1-quantizer-robustness-outcome.md`. Single-run bands: P2 1.18%, F 26.3 points.
+
+| P2 (A0 int4 vs A2 int8) | g128 sym (Exp 16) | g128 asym | g64 sym | g32 sym |
+|---|---|---|---|---|
+| 160 tok/param | +1.88% | −4.15% | −2.93% | −5.71% |
+| 640 tok/param | +7.93% | −1.04% | +1.33% | −3.01% |
+
+- **Pre-registered rule: Exp 16's "sharing wins from 160" is WITHDRAWN**: the unshared model at int4 wins under three
+  better quantizers at 160 and under g32 at 640. No matched-resource comparison in the project favours W+Wᵀ.
+- A2's int4 losses are about twice A0's under every quantizer (g32: 24.1% vs 11.7% at 640), but inside the single-run
+  band for the better ones; grouping A2 along the other axis makes it much worse (not a grouping artefact).
+- GPT-2 loses 15.0% under Exp 16's g128 RTN: the plain quantizer is harsh in general.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
@@ -539,9 +557,9 @@ context — not serving memory in general.
    15.1% at 640, one seed; the last three points move −0.47 pt per doubling.
 14. **The perplexity gap is a capability gap** (Experiment 15): W+Wᵀ trails on all five zero-shot benchmarks at all six
    lengths; at 640 tokens/param it scores like the unshared model at 64.
-15. **At 124M, 8-bit beats sharing at every length; at 4 bits it flips with training** (Experiment 16): from 160
-   tokens/param W+Wᵀ in int8 beats the unshared model in RTN int4, because RTN int4 costs the long-trained unshared
-   model up to 24%. One quantizer, one seed.
+15. **At 124M, 8-bit beats sharing at every length** (Experiment 16). Plain g128 RTN made W+Wᵀ in int8 beat the
+   unshared model in int4 from 160 tokens/param, but that **did not survive better int4 rounding** (Experiment 17):
+   no matched-resource comparison favours W+Wᵀ. One seed.
 16. Still open: the other two reasoning tasks (addition, binding chains); a calibration-based int4 quantizer; a second
    124M seed. The program: docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
 

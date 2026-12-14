@@ -371,3 +371,7 @@ Ordered by risk. Most come from the course reviewer (`r1/course.md` §2–3), wh
   found instead", which the course reviewer reads as apologetic.
 - **Fix kind:** format (glossary table before Ch5; plain names in the body; IDs in an appendix). **Effort M.**
   **Raised by:** out, crs.
+
+## Added after E1 (2026-12-14 evening)
+- **F-E1 (high).** Exp 16's "the one matched-resource comparison W+Wᵀ wins" is withdrawn by E1 (RESULTS Exp 17). Every
+  place that states it must change: Summary, Contribution 5, Ch5 §5.6 (124M subsection), Ch6 "Answer" item 4.
