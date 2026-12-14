@@ -406,7 +406,9 @@ def f6_data():
                 budgets.add(_budget(a2)[:1] + (_budget(a0)[1],))   # same tokens for A2; params counted on A0
             assert len(budgets) == 1, budgets
             tokens, n = budgets.pop()
-            pts.append({"budget": b, "tokens": tokens, "params": n, "tpp": tokens / n, "costs": costs})
+            assert tokens % 12288 == 0
+            pts.append({"budget": b, "tokens": tokens, "params": n, "tpp": tokens / n, "costs": costs,
+                        "steps": tokens // 12288})   # ladder tokens/step = 12 × 2 × 512 (manifests)
         studies.append((name, pts))
     # 124M
     plan = json.loads(hub_file("124M-A0-s1337/plan.json").read_text())
@@ -420,7 +422,7 @@ def f6_data():
         assert r0["tokens"] == r2["tokens"] == p["end_step"] * tps
         assert p["end_step"] == round(T * n124 / tps), "plan was not made with this parameter count"
         pts.append({"budget": T, "tokens": r0["tokens"], "params": n124, "tpp": r0["tokens"] / n124,
-                    "costs": [tax(r2["test_1024"]["ppl"], r0["test_1024"]["ppl"])]})
+                    "costs": [tax(r2["test_1024"]["ppl"], r0["test_1024"]["ppl"])], "steps": p["end_step"]})
     studies.append(("124M", pts))
     return studies
 
@@ -432,29 +434,35 @@ def f6() -> None:
         "L16": (C_4, "D", "L16 (50.3M non-emb.), FineWeb-Edu ≤ 1 pass, cosine, 3 seeds"),
         "124M": (C_A2, "o", "124M, FineWeb-Edu ≤ 1 pass, WSD, 1 seed"),
     }
-    fig, ax = plt.subplots(figsize=(W, 3.2))
+    fig, (ax, bx) = plt.subplots(2, 1, figsize=(W, 5.8))
     for name, pts in studies:
         c, mk, label = style[name]
-        x = [p["tpp"] for p in pts]
         ms = [mean_se(p["costs"]) if len(p["costs"]) > 1 else (p["costs"][0], 0.0) for p in pts]
-        ax.errorbar(x, [m for m, _ in ms], yerr=[se for _, se in ms], fmt=mk + "-", color=c, ms=5,
-                    mec="white", mew=0.6, label=label, zorder=3)
-        if len(pts[0]["costs"]) > 1:
-            for p in pts:
-                seed_dots(ax, p["tpp"], p["costs"], c)
-    ax.axhline(2.0, color=C_REF, ls="--", lw=1)
+        for axis, key in ((ax, "tpp"), (bx, "steps")):
+            x = [p[key] for p in pts]
+            axis.errorbar(x, [m for m, _ in ms], yerr=[se for _, se in ms], fmt=mk + "-", color=c, ms=5,
+                          mec="white", mew=0.6, label=label, zorder=3)
+            if len(pts[0]["costs"]) > 1:
+                for p in pts:
+                    seed_dots(axis, p[key], p["costs"], c)
+    for axis in (ax, bx):
+        axis.axhline(2.0, color=C_REF, ls="--", lw=1)
+        axis.set_xscale("log", base=2)
+        axis.minorticks_off()
+        axis.set_ylim(0, 33)
+        axis.set_ylabel("cost of W+Wᵀ (% test ppl)")
     ax.text(7, 2.4, "2% viability bar", fontsize=8, color=C_REF, ha="left")
     ax.axvline(20, color=C_REF2, ls=":", lw=1)
     ax.text(20.5, 31.5, "~20 (Chinchilla)", fontsize=8, color=C_REF, va="top")
-    ax.set_xscale("log", base=2)
     ticks = [8, 16, 32, 64, 160, 320, 640]
     ax.set_xticks(ticks, [str(t) for t in ticks])
-    ax.minorticks_off()
     ax.set_xlim(6.5, 800)
-    ax.set_ylim(0, 33)
-    ax.set_xlabel("training tokens per parameter (tokens seen ÷ total parameters of the A0 model, log scale)")
-    ax.set_ylabel("cost of W+Wᵀ (% test perplexity)")
-    ax.legend(loc="lower right", bbox_to_anchor=(1.0, 0.1))
+    ax.set_xlabel("(a) training tokens per parameter (tokens seen ÷ total parameters of the A0 model)")
+    bx.legend(*ax.get_legend_handles_labels(), loc="upper right")
+    sticks = [3794, 7589, 15178, 37945, 50000, 100000, 200000]
+    bx.set_xticks(sticks, ["3.8k", "7.6k", "15k", "38k", "50k", "100k", "200k"])
+    bx.set_xlim(3000, 260000)
+    bx.set_xlabel("(b) optimizer steps (ladder: 12,288 tokens/step; 124M: 524,288 tokens/step)")
     save(fig, "f6-cost-vs-training-length.png")
 
     lines = ["F6 x axis: training tokens per parameter.",
@@ -464,12 +472,12 @@ def f6() -> None:
              "Tokens seen = max_steps x batch_size x grad_accum x block_size (results/manifests/<run>.json) for the",
              "ladder runs; step x tokens_per_step (Hub plan.json, result_tpp<T>.json 'tokens') for 124M.",
              "Parameter counts: hallm.model.GPT instantiated on the meta device, sum of numel.", "",
-             "| study | budget | tokens seen | A0 total params | tokens/param | cost % (mean over seeds) |",
-             "|---|---|---|---|---|---|"]
+             "| study | budget | steps | tokens seen | A0 total params | tokens/param | cost % (mean over seeds) |",
+             "|---|---|---|---|---|---|---|"]
     for name, pts in studies:
         for p in pts:
             b = f"{p['budget']}x" if name != "124M" else f"T={p['budget']:g}"
-            lines.append(f"| {name} | {b} | {p['tokens']:,} | {p['params']:,} | {p['tpp']:.3f} | "
+            lines.append(f"| {name} | {b} | {p['steps']:,} | {p['tokens']:,} | {p['params']:,} | {p['tpp']:.3f} | "
                          f"{np.mean(p['costs']):.2f} |")
     (OUT / "f6-cost-vs-training-length.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {OUT / 'f6-cost-vs-training-length.txt'}")
