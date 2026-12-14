@@ -78,7 +78,10 @@ def main() -> None:
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         acc = [l for l in labels if "ppl" not in l]
-        fig, axes = plt.subplots(1, len(acc), figsize=(3.2 * len(acc), 3.0), sharex=True)
+        plt.rcParams.update({"font.size": 8})
+        fig, grid = plt.subplots(2, 3, figsize=(6.3, 4.4), sharex=True)
+        axes = list(grid.flat[:len(acc)])
+        grid.flat[-1].axis("off")
         for ax, l in zip(axes, acc):
             for arm, c in (("A0", "#1f5fa8"), ("A2", "#c8642a")):
                 xs = [t for t in TPPS if rows[(arm, t)]]
@@ -92,8 +95,11 @@ def main() -> None:
             ax.set_xticks(TPPS, [str(t) for t in TPPS])
             ax.set_title(l)
             ax.set_xlabel("tokens / parameter")
+            ax.tick_params(axis="x", labelsize=7)
         axes[0].set_ylabel("accuracy (%)")
-        axes[0].legend(fontsize=7, loc="lower right")
+        axes[3].set_ylabel("accuracy (%)")
+        h, l = axes[0].get_legend_handles_labels()
+        grid.flat[-1].legend(h, l, loc="center", frameon=False)
         fig.tight_layout()
         Path(a.plot).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(a.plot, dpi=200)
