@@ -1,0 +1,15 @@
+{
+ "model": "openai-community/gpt2",
+ "reference_bf16": 27.63,
+ "ppl": {
+  "fp32": 27.270120604913735
+ },
+ "device": "NVIDIA GeForce RTX 4070 SUPER",
+ "torch": "2.13.0+cu130",
+ "linear_weights": 84934656,
+ "bytes": {
+  "fp32": null
+ },
+ "gate_rel": 0.013024950962224557,
+ "gate": "FAIL"
+}

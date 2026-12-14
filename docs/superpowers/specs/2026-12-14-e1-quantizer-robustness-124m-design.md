@@ -118,3 +118,12 @@ One seed; calibration-free weight-only quantizers only (no GPTQ/AWQ/QAT; GPTQ ne
 UHeM-or-later); MSE clipping minimises weight error, not output error, and may lose to plain RTN in perplexity;
 smaller groups buy accuracy with bytes (A0 +3.0% / +5.9% at g64 / g32); GPT-2 differs in data, recipe, biases and
 activation (tanh GELU).
+
+## 4a. Amendment (2026-12-14 19:50, before any quantized GPT-2 number existed)
+
+The GPT-2 gate stopped the run: fp32 gave 27.2701 against the stored 27.63. The stored value was measured with bf16
+autocast (wait note 2026-11-20 12:00, "4070, bf16 autocast"), so an fp32 measurement was never expected to match it
+within 0.5%; the gate compared unlike quantities. Amended gate, same purpose (right model, data and windows): GPT-2
+is re-measured with bf16 autocast exactly as on 2026-11-20 (`hallm.big.trainer.eval_ppl`, batch 4) and must match
+27.63 within 0.5%. If it passes, the fp32 value (27.2701) is GPT-2's reference for every quantized condition, as for
+our models. The 0.5% tolerance is unchanged. No other rule changes; no quantized GPT-2 condition had been evaluated.

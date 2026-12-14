@@ -142,11 +142,18 @@ def run_gpt2(tokens, device: str, out: Path, gates: bool = True) -> dict:
         if device == "cuda":
             torch.cuda.empty_cache()
         if gates and cond == "fp32":
-            row["gate_rel"] = abs(row["ppl"]["fp32"] / GPT2_REF - 1)
+            # Amendment 2026-12-14 (spec §4a): 27.63 was measured with bf16 autocast, so the gate re-measures GPT-2
+            # the same way (trainer.eval_ppl, bf16 autocast, batch 4) and compares that; fp32 is then the reference.
+            from hallm.big.trainer import eval_ppl
+            mb = _load_gpt2(device)
+            row["ppl_bf16_autocast"] = eval_ppl(mb, tokens, 1024, device)["ppl"]
+            del mb
+            row["gate_rel"] = abs(row["ppl_bf16_autocast"] / GPT2_REF - 1)
             row["gate"] = "pass" if row["gate_rel"] <= GATE else "FAIL"
+            print(f"gpt2 gate: bf16-autocast {row['ppl_bf16_autocast']:.4f} vs {GPT2_REF} -> {row['gate']}", flush=True)
         _write(out, row)
         if row.get("gate") == "FAIL":
-            raise SystemExit(f"{out.name}: GPT-2 fp32 {row['ppl']['fp32']:.4f} vs {GPT2_REF}; stopping (spec §4)")
+            raise SystemExit(f"{out.name}: GPT-2 bf16-autocast {row.get('ppl_bf16_autocast')} vs {GPT2_REF}; stopping (spec §4a)")
     return row
 
 
