@@ -3,6 +3,33 @@
 What happened, newest first, one entry per study or milestone. Results live in RESULTS.md, reasons in
 docs/DECISIONS.md. This file is the timeline that connects them.
 
+## 2026-12-03 — RTN quantization run: fewer bits wins, sharing more fragile (Alper)
+- 72 evaluations (18 checkpoints × fp32/bf16/int8/int4) on the local RTX 3070 Ti, 2 h 54 min; the fp32
+  gate passes in all 18. At matched memory the unshared model at fewer bits beats W+Wᵀ in every cell
+  (4×: −10.8% at ~51 MB, −3.7% at ~26 MB). At int4 W+Wᵀ loses far more (4×: 33.6% vs 8.1%); at int8
+  both are near lossless. RESULTS.md Experiment 13, `docs/analysis/2026-12-03-rtn-quant-outcome.md`.
+- A first launch ran on the CPU (`uv run` had re-synced the CPU-only torch wheel) and was stopped with no
+  result written; the CUDA wheel was reinstalled and the run restarted with `uv run --no-sync`.
+
+## 2026-12-02 — RTN quantization of the L16 FineWeb models pre-registered (Alper)
+- Prof. Töreyin asked for a quantization check after sharing the survey *Mixed-Precision Quantization
+  for Language Models*. Post-training RTN (int8, int4, groups of 128) on the 18 existing L16 FineWeb-Edu
+  checkpoints, no training: at matched memory, is W+Wᵀ or fewer bits better, and is the shared model more
+  fragile to quantization? Spec `docs/superpowers/specs/2026-12-02-rtn-quantization-design.md`.
+
+## 2026-11-20 — L16 FineWeb-Edu budget grid run: shrinks (Alper)
+- 18 runs on UHeM (jobs 566271, 566503, 566504), 0 failed, ~5,570 CPU-h (estimate ~6,100) plus a
+  ~53 CPU-h benchmark (566232). W+Wᵀ's cost at L16 falls from 15.13% (0.24 passes) to 13.06% to 12.16%
+  (0.95 passes), in every seed; Δ = −2.97 ± 0.35 points. The pre-registered rule reads **shrinks**. Both
+  arms are still improving at 4×. RESULTS.md Experiment 12, `docs/analysis/2026-11-20-l16-fineweb-outcome.md`.
+- Hardware note within 1% (−0.14% vs the local `L16-A2-s1337-fw`). The rest of the UHeM allocation
+  (grant 4029252026) is kept as a reserve, in case Hazar's 124M run (on his own allocation) needs continuing.
+
+## 2026-11-19 — Töreyin meeting; L16 FineWeb-Edu budget grid pre-registered (Hazar, Alper)
+- Follow-up to the data-reuse test: does W+Wᵀ's cost still shrink with longer training when the data is
+  not repeated? The L16 A0/A2 pair on FineWeb-Edu at 1×, 2× and 4× steps (≤ 1 pass), three seeds, on
+  UHeM. Spec `docs/superpowers/specs/2026-11-19-l16-fineweb-budget-design.md`, task #20.
+
 ## 2026-11-07 — Data-reuse test run: supported (Alper)
 - 18 runs on UHeM (jobs 556620, 556643, 556644), 0 failed, ~2,880 CPU-h. W+Wᵀ's cost at L4 falls from
   15.44% (5 passes) to 13.39% (10) to 12.35% (20), in every seed; Δ = −3.09 ± 0.49 points. The
