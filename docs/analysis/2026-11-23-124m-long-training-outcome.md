@@ -80,8 +80,8 @@ line-crossing number overstates how close the gap comes to closing.
 
 | study | size | schedule | data | budget range | cost |
 |---|---|---|---|---|---|
-| Exp 11 data reuse | L4 (~25M) | cosine | WikiText-103, repeated | 5–20 passes | 15.4 → 12.4% |
-| Exp 12 L16 grid (#20) | L16 | cosine | FineWeb-Edu, ≤ 1 pass | 1× → 4× steps | 15.1 → 12.2% |
+| Exp 11 data reuse | L4 (12.6M non-emb.) | cosine | WikiText-103, repeated | 5–20 passes | 15.4 → 12.4% |
+| Exp 12 L16 grid (#20) | L16 (50.4M non-emb.) | cosine | FineWeb-Edu, ≤ 1 pass | 1× → 4× steps | 15.1 → 12.2% |
 | **this run** | **124M** | **WSD** | FineWeb-Edu, ≤ 1 pass | 16 → 640 tok/param | **30.4 → 15.1%** |
 
 Schedules differ: the L4 rehearsal (job 566326) measured WSD lowering the cost by 1.7 points against cosine
