@@ -436,6 +436,30 @@ repeated, GPT-3 Small recipe, WSD schedule with a cooldown branch ending at each
 **Caveats.** One seed, one size, one recipe tuned for unshared models. WSD vs the cosine runs of
 Experiments 11–12: the L4 rehearsal measured WSD lowering the cost by 1.7 points (one seed).
 
+## Experiment 15 — Zero-shot benchmarks of the 124M pair (2026-12-14)
+
+Descriptive, as pre-registered with Experiment 14: zero-shot HellaSwag (acc_norm), PIQA, ARC-Easy, LAMBADA (OpenAI)
+and BLiMP (67 paradigms) for both arms at all six points, lm-eval-harness 0.4.13 through an adapter that matches
+lm-eval's own backend exactly (fp32), local RTX 4070 SUPER. Outcome: `docs/analysis/2026-12-14-124m-zeroshot-outcome.md`;
+figure `docs/thesis/figures/f8-zeroshot.png`.
+
+| at 640 tok/param | HellaSwag | PIQA | ARC-E | LAMBADA | BLiMP |
+|---|---|---|---|---|---|
+| A0 | 37.25 | 66.21 | 57.83 | 31.61 | 81.61 |
+| A2 | 33.08 | 63.82 | 54.76 | 26.76 | 79.74 |
+| A0 at 64 tok/param | 32.47 | 63.71 | 53.96 | 26.64 | 79.65 |
+| GPT-2 124M (same harness) | 31.14 | 62.89 | 43.81 | 32.56 | 82.15 |
+| GPT-3 Small (paper, own formats) | 33.7 | 64.6 | 43.6 | 42.7 | — |
+
+- **A2 is behind A0 on all five benchmarks at all six training lengths (30 of 30 cells)**; beyond 2 SE on HellaSwag,
+  LAMBADA and BLiMP everywhere and on ARC-E at five of six; PIQA same sign, each under 2 SE.
+- **A2 trained to 640 tokens/param scores like A0 at 64**, on every benchmark: the shared model needs ~10× the
+  training tokens to match (4–10× by perplexity).
+- The deficit grows on HellaSwag (1.4 → 4.2 points), is flat on PIQA and LAMBADA, and narrows on BLiMP (4.2 → 1.9).
+- FineWeb-Edu lifts A0 above GPT-2 and the GPT-3 Small row on HellaSwag, PIQA and ARC-E, not on LAMBADA or BLiMP.
+
+**Caveats.** One seed; zero-shot only, lm-eval default prompts; reference rows differ in data and recipe.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
