@@ -460,6 +460,29 @@ figure `docs/thesis/figures/f8-zeroshot.png`.
 
 **Caveats.** One seed; zero-shot only, lm-eval default prompts; reference rows differ in data and recipe.
 
+## Experiment 16 — RTN quantization of the 124M pair (2026-12-14)
+
+Experiment 13's quantizer and questions on the 12 checkpoints of Experiment 14 (one seed; noise bands from Exp 13's
+4× seed SE). Spec: `docs/superpowers/specs/2026-12-14-rtn-quantization-124m-design.md`. Outcome:
+`docs/analysis/2026-12-14-rtn-quant-124m-outcome.md`. fp32 gate passes in all 12 (≤ 0.08%).
+
+| tok/param | P1: A0 int8 vs A2 bf16 (~85 MB) | P2: A0 int4 vs A2 int8 (~43 MB) | int4 loss A0 / A2 |
+|---|---|---|---|
+| 16 | −23.31% fewer bits wins | −20.11% fewer bits wins | 4.21% / 6.04% |
+| 64 | −15.37% fewer bits wins | −5.60% fewer bits wins | 11.61% / 14.26% |
+| 160 | −13.73% fewer bits wins | +1.88% **sharing wins** | 18.27% / 33.14% |
+| 640 | −13.02% fewer bits wins | +7.93% **sharing wins** | 24.35% / 61.28% |
+
+- **P1 (8-bit vs sharing): fewer bits wins at all six lengths**, as at L16.
+- **P2 (4-bit vs sharing + 8-bit) flips with training**: fewer bits wins up to 64 tokens/param, sharing wins from 160
+  on, because RTN int4 costs the long-trained unshared model up to 24% while int8 stays near lossless. Exp 13's P2
+  was already trending toward zero (−8.20 → −3.66%).
+- **Sharing is more fragile at int4** (F = +36.9 points at 640; "more fragile" from 320 on), and int4 losses grow with
+  training for both arms.
+
+**Caveats.** One seed; RTN only. A calibration-based int4 quantizer would likely shrink A0's int4 loss and may move
+the P2 cells back; not tested.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
@@ -512,8 +535,15 @@ context — not serving memory in general.
 12. **As a way to shrink stored weights, quantization beats W+Wᵀ** (Experiment 13): at matched
    bytes, the unshared model at fewer bits wins at every budget (RTN, L16, 3 seeds), and the shared
    model is more fragile at int4. One size, one quantizer.
-13. Still open: the other two reasoning tasks (addition, binding chains) and the 124M rung. The program:
-   docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
+13. **At 124M the cost shrinks with training but levels off near 15%** (Experiment 14): 30.4% at 16 tokens/param to
+   15.1% at 640, one seed; the last three points move −0.47 pt per doubling.
+14. **The perplexity gap is a capability gap** (Experiment 15): W+Wᵀ trails on all five zero-shot benchmarks at all six
+   lengths; at 640 tokens/param it scores like the unshared model at 64.
+15. **At 124M, 8-bit beats sharing at every length; at 4 bits it flips with training** (Experiment 16): from 160
+   tokens/param W+Wᵀ in int8 beats the unshared model in RTN int4, because RTN int4 costs the long-trained unshared
+   model up to 24%. One quantizer, one seed.
+16. Still open: the other two reasoning tasks (addition, binding chains); a calibration-based int4 quantizer; a second
+   124M seed. The program: docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
 
 ## Caveats & follow-ups
 

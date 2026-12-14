@@ -95,4 +95,4 @@ at every size we tried, then the fall slows; at 124M it levels off near 15%, far
 - One size, one corpus. 640 tokens/param is still far below current small models (SmolLM2 ~10,000).
 - The branch bases on the Hub allow a later cooldown or lr check from any point without retraining.
 
-Zero-shot benchmarks (prereg §3, descriptive) are reported separately: `results/zeroshot/`.
+Zero-shot benchmarks: Experiment 15 (`docs/analysis/2026-12-14-124m-zeroshot-outcome.md`). Quantization: Experiment 16.
