@@ -515,6 +515,14 @@ tokens: the antisymmetric share of A0's FFN Jacobians (0 = symmetric, 0.5 = rand
 - **Pre-registered reading: support**: A0 keeps an antisymmetric share ≥ 0.25 in 12 of 12 layers at 640, a component
   W+Wᵀ cannot represent. No rank collapse in A2 (effective rank similar to A0).
 
+## Experiment 19 — A2's learning rate bracketed at L8 (E4, 2026-12-14)
+
+`L8-A2-s1337` at 4× peak lr (val_ppl 30.39) against 1× (29.68) and 2× (29.43). Spec
+`docs/superpowers/specs/2026-12-14-e4-a2-lr4x-l8-design.md`; outcome `docs/analysis/2026-12-14-e4-a2-lr4x-outcome.md`.
+
+- **Pre-registered rule: bracketed** (30.39 > 29.72): A2's optimum is near 2×. Best-vs-best cost at L8 is **12.9%**
+  (A2 2× vs A0 1×), against 14.4% at the default lr. Tuning A2 does not approach the 2% bar. One seed.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
