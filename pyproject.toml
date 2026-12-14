@@ -22,6 +22,11 @@ data = [
     "pyarrow>=25.0.1",
 ]
 dev = ["pytest>=8.0"]
+eval = [
+    "accelerate>=1.15.0",
+    "lm-eval>=0.4.13",
+    "transformers>=5.17.0",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,95 @@
+{
+ "model": "gpt2",
+ "backend": "hf",
+ "limit": 300,
+ "seconds": 31.6,
+ "results": {
+  "hellaswag": {
+   "name": "hellaswag",
+   "alias": "hellaswag",
+   "sample_len": 300,
+   "acc,none": 0.35333333333333333,
+   "acc_stderr,none": 0.027643749490906915,
+   "acc_norm,none": 0.4266666666666667,
+   "acc_norm_stderr,none": 0.028603050929618474
+  },
+  "piqa": {
+   "name": "piqa",
+   "alias": "piqa",
+   "sample_len": 300,
+   "acc,none": 0.6033333333333334,
+   "acc_stderr,none": 0.02829149642514491,
+   "acc_norm,none": 0.61,
+   "acc_norm_stderr,none": 0.02820730710140625
+  },
+  "arc_easy": {
+   "name": "arc_easy",
+   "alias": "arc_easy",
+   "sample_len": 300,
+   "acc,none": 0.43666666666666665,
+   "acc_stderr,none": 0.028682840061780172,
+   "acc_norm,none": 0.4,
+   "acc_norm_stderr,none": 0.028331529878993136
+  },
+  "lambada_openai": {
+   "name": "lambada_openai",
+   "alias": "lambada_openai",
+   "sample_len": 300,
+   "perplexity,none": 34.87848338593046,
+   "perplexity_stderr,none": 5.3110404286781625,
+   "acc,none": 0.33666666666666667,
+   "acc_stderr,none": 0.02732941756218688
+  },
+  "blimp_anaphor_gender_agreement": {
+   "name": "blimp_anaphor_gender_agreement",
+   "alias": "blimp_anaphor_gender_agreement",
+   "sample_len": 300,
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0
+  },
+  "blimp_wh_island": {
+   "name": "blimp_wh_island",
+   "alias": "blimp_wh_island",
+   "sample_len": 300,
+   "acc,none": 0.8566666666666667,
+   "acc_stderr,none": 0.020264875529605347
+  }
+ },
+ "groups": {},
+ "versions": {
+  "arc_easy": 1.0,
+  "blimp_anaphor_gender_agreement": 1.0,
+  "blimp_wh_island": 1.0,
+  "hellaswag": 1.0,
+  "lambada_openai": 1.0,
+  "piqa": 1.0
+ },
+ "n_samples": {
+  "hellaswag": {
+   "original": 10042,
+   "effective": 300
+  },
+  "piqa": {
+   "original": 1838,
+   "effective": 300
+  },
+  "arc_easy": {
+   "original": 2376,
+   "effective": 300
+  },
+  "lambada_openai": {
+   "original": 5153,
+   "effective": 300
+  },
+  "blimp_anaphor_gender_agreement": {
+   "original": 1000,
+   "effective": 300
+  },
+  "blimp_wh_island": {
+   "original": 1000,
+   "effective": 300
+  }
+ },
+ "lm_eval": "0.4.13",
+ "torch": "2.13.0+cu130"
+}
