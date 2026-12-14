@@ -251,3 +251,154 @@ def load_quant_rows(d: Path) -> list[dict]:
         if len(values) != 1:
             raise ValueError(f"rows come from different sessions: {k} = {sorted(values)}")
     return rows
+
+
+# --- E1 quantizer variants (spec docs/superpowers/specs/2026-12-14-e1-quantizer-robustness-124m-design.md) ---
+# Added next to `rtn_fake_quant`, which stays the Exp 13/16 quantizer unchanged. Every variant is
+# calibration-free and weight-only, and is applied with `apply_variant`.
+
+MSE_CLIP_GRID = tuple(round(1.0 - 0.01 * i, 2) for i in range(51))   # clip ratio 1.00, 0.99, …, 0.50
+
+
+def rtn_asym_fake_quant(w: torch.Tensor, bits: int, group: int = GROUP) -> torch.Tensor:
+    """Asymmetric round-to-nearest with a zero-point, per group of ``group`` along the last dim.
+
+    s = fp16((max − min) / (2^b − 1)); z = clamp(round(−min / s), 0, 2^b − 1) (an integer, stored in b
+    bits); q = clamp(round(w / s) + z, 0, 2^b − 1); ŵ = (q − z)·s. A constant group (s == 0) is stored
+    as its fp16 value."""
+    if w.shape[-1] % group != 0:
+        raise ValueError(f"last dim {w.shape[-1]} is not a multiple of group size {group}")
+    qmax = 2 ** bits - 1
+    g = w.detach().float().reshape(-1, group)
+    lo, hi = g.amin(dim=1, keepdim=True), g.amax(dim=1, keepdim=True)
+    s = ((hi - lo) / qmax).half().float()
+    safe = torch.where(s == 0, torch.ones_like(s), s)
+    z = torch.clamp(torch.round(-lo / safe), 0, qmax)
+    q = torch.clamp(torch.round(g / safe) + z, 0, qmax)
+    out = torch.where(s == 0, lo.half().float().expand_as(g), (q - z) * s)
+    return out.reshape(w.shape).to(w.dtype)
+
+
+def mse_clip_fake_quant(w: torch.Tensor, bits: int, group: int = GROUP,
+                        grid: tuple[float, ...] = MSE_CLIP_GRID) -> torch.Tensor:
+    """Symmetric RTN as `rtn_fake_quant`, but each group's absmax is shrunk by the clip ratio α in
+    ``grid`` that minimises that group's squared rounding error ‖w − ŵ‖² (calibration-free, weights
+    only). α = 1 is `rtn_fake_quant` exactly, so the result is never worse per group in MSE."""
+    if w.shape[-1] % group != 0:
+        raise ValueError(f"last dim {w.shape[-1]} is not a multiple of group size {group}")
+    qmax = 2 ** (bits - 1) - 1
+    g = w.detach().float().reshape(-1, group)
+    amax = g.abs().amax(dim=1, keepdim=True)
+    best = torch.zeros_like(g)
+    best_err = torch.full_like(amax, float("inf"))
+    for a in grid:
+        s = (amax * a / qmax).half().float()
+        safe = torch.where(s == 0, torch.ones_like(s), s)
+        cand = torch.where(s == 0, torch.zeros_like(g), torch.clamp(torch.round(g / safe), -qmax, qmax) * s)
+        err = (cand - g).pow(2).sum(dim=1, keepdim=True)
+        better = err < best_err
+        best = torch.where(better, cand, best)
+        best_err = torch.where(better, err, best_err)
+    return best.reshape(w.shape).to(w.dtype)
+
+
+_SCHEMES = {"sym": rtn_fake_quant, "asym": rtn_asym_fake_quant, "mse": mse_clip_fake_quant}
+_SUBSETS = ("all", "ffn", "attn")
+
+
+def variant_fake_quant(w: torch.Tensor, bits: int, scheme: str = "sym", group: int = GROUP,
+                       axis: str = "last") -> torch.Tensor:
+    """One quantizer variant on one 2-D tensor. ``axis="last"`` groups along the stored last dim (as
+    `rtn_fake_quant`); ``axis="first"`` groups along the stored first dim (quantize Wᵀ, transpose back)."""
+    if scheme not in _SCHEMES:
+        raise ValueError(f"unknown scheme {scheme!r}; choose from {sorted(_SCHEMES)}")
+    fn = _SCHEMES[scheme]
+    if axis == "last":
+        return fn(w, bits, group)
+    if axis == "first":
+        if w.dim() != 2:
+            raise ValueError("axis='first' needs a 2-D tensor")
+        return fn(w.t().contiguous(), bits, group).t().contiguous()
+    raise ValueError(f"axis must be 'last' or 'first', got {axis!r}")
+
+
+def parse_variant(name: str) -> dict:
+    """``int<b>-<scheme>-g<group>[-dim0][-ffn|-attn]`` → its fields, e.g. ``int4-asym-g128``,
+    ``int4-sym-g128-dim0``, ``int4-sym-g128-ffn``."""
+    parts = name.split("-")
+    if len(parts) < 3 or not parts[0].startswith("int") or not parts[2].startswith("g"):
+        raise ValueError(f"bad variant name {name!r}")
+    out = {"bits": int(parts[0][3:]), "scheme": parts[1], "group": int(parts[2][1:]),
+           "axis": "last", "subset": "all"}
+    for extra in parts[3:]:
+        if extra == "dim0":
+            out["axis"] = "first"
+        elif extra in _SUBSETS:
+            out["subset"] = extra
+        else:
+            raise ValueError(f"bad variant suffix {extra!r} in {name!r}")
+    if out["bits"] not in (4, 8) or out["scheme"] not in _SCHEMES:
+        raise ValueError(f"bad variant {name!r}")
+    return out
+
+
+def variant_effective_bits(name: str) -> float:
+    """Stored bits per quantized weight: b + 16/g (fp16 scale); asym adds a b-bit zero-point per group."""
+    v = parse_variant(name)
+    over = 16 + (v["bits"] if v["scheme"] == "asym" else 0)
+    return v["bits"] + over / v["group"]
+
+
+def _in_subset(name: str, subset: str) -> bool:
+    if subset == "all":
+        return True
+    return (".mlp." in name) if subset == "ffn" else (".attn." in name)
+
+
+@torch.no_grad()
+def apply_variant(model: nn.Module, variant: str) -> int:
+    """Fake-quantize the `quantized_param_names` tensors of ``model`` in place under ``variant``;
+    with a ``-ffn``/``-attn`` suffix only that sublayer's tensors (the rest stay fp32). A shared
+    (A2) tensor is one parameter, quantized once. Returns the number of weights quantized."""
+    v = parse_variant(variant)
+    names = {n for n in quantized_param_names(model) if _in_subset(n, v["subset"])}
+    n_w = 0
+    for n, p in model.named_parameters():
+        if n in names:
+            p.copy_(variant_fake_quant(p, v["bits"], v["scheme"], v["group"], v["axis"]))
+            n_w += p.numel()
+    return n_w
+
+
+# --- Hugging Face GPT-2 (E1 item 5) -------------------------------------------------------------
+# GPT-2's Conv1D stores its weight as (in, out) and computes x @ W, the transpose of nn.Linear's
+# (out, in) layout. Groups must run along the *input* (reduction) axis to match how our models are
+# quantized, so a Conv1D weight is quantized along its stored FIRST dim.
+
+GPT2_QUANT_SUFFIXES = ("attn.c_attn.weight", "attn.c_proj.weight", "mlp.c_fc.weight", "mlp.c_proj.weight")
+
+
+def gpt2_quantized_param_names(model: nn.Module) -> list[str]:
+    """The same set as `quantized_param_names`: every 2-D weight inside the transformer blocks
+    (``transformer.h.*``); token/position embeddings (and the tied head) stay fp32."""
+    return [n for n, p in model.named_parameters()
+            if n.startswith("transformer.h.") and p.dim() == 2 and n.endswith(GPT2_QUANT_SUFFIXES)]
+
+
+@torch.no_grad()
+def apply_condition_gpt2(model: nn.Module, condition: str) -> int:
+    """`apply_condition`'s fp32/bf16/int8/int4 on a GPT2LMHeadModel, symmetric RTN g128 along the
+    Conv1D input axis. Returns the number of weights touched."""
+    if condition not in CONDITIONS:
+        raise ValueError(f"unknown condition {condition!r}; choose from {CONDITIONS}")
+    names = set(gpt2_quantized_param_names(model))
+    n_w = 0
+    for n, p in model.named_parameters():
+        if n not in names:
+            continue
+        n_w += p.numel()
+        if condition == "bf16":
+            p.copy_(p.bfloat16().float())
+        elif condition in _INT_BITS:
+            p.copy_(variant_fake_quant(p, _INT_BITS[condition], "sym", GROUP, axis="first"))
+    return n_w

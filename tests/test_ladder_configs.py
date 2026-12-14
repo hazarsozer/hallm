@@ -296,3 +296,56 @@ def test_transposed_recipe_matches_the_plain_loop_run(tmp_path):
     for suffix in "tna":
         _, tc = load_experiment(tmp_path / f"L8-A1u4{suffix}-s1337.yaml")
         assert dc.replace(tc, out_dir=loop.out_dir) == loop, suffix
+
+
+def test_committed_lr_probe_configs_match_the_generator(tmp_path):
+    """The hand-written ½×/2× probes of 2026-08-31 and E4's 4× probe all come out of generate_lr_probes."""
+    from scripts.gen_ladder_configs import generate_lr_probes
+
+    generate_lr_probes(tmp_path)
+    for generated in tmp_path.iterdir():
+        committed = Path("configs/runs") / generated.name
+        if generated.suffix == ".yaml":
+            assert committed.read_text() == generated.read_text(), generated.name
+        else:
+            assert committed.read_text().splitlines() == [
+                f"configs/runs/{Path(p).name}" for p in generated.read_text().splitlines()], generated.name
+
+
+def test_lr4x_differs_from_the_l8_a2_run_only_in_lr_min_lr_and_out_dir():
+    _, base = load_experiment("configs/runs/L8-A2-s1337.yaml")
+    m4, probe = load_experiment("configs/runs/L8-A2-s1337-lr4x.yaml")
+    m1, _ = load_experiment("configs/runs/L8-A2-s1337.yaml")
+    assert m4 == m1
+    assert probe.lr == 4 * base.lr and probe.min_lr == 4 * base.min_lr
+    from dataclasses import replace
+    assert replace(probe, lr=base.lr, min_lr=base.min_lr, out_dir=base.out_dir) == base
+
+
+def test_committed_vit_seed_configs_match_the_generator(tmp_path):
+    from scripts.gen_ladder_configs import generate_vit_seeds
+
+    queue = generate_vit_seeds(tmp_path, include_1337=True)
+    assert [Path(q).stem for q in queue] == [
+        "V8-A2-s1338-in1k", "V4-A0-s1338-in1k", "V8-A1u4-s1338-in1k",
+        "V8-A2-s1339-in1k", "V4-A0-s1339-in1k", "V8-A1u4-s1339-in1k"]
+    for generated in tmp_path.iterdir():
+        committed = Path("configs/runs") / generated.name
+        if generated.suffix == ".yaml":
+            assert committed.read_text() == generated.read_text(), generated.name
+        else:
+            assert committed.read_text().splitlines() == [
+                f"configs/runs/{Path(p).name}" for p in generated.read_text().splitlines()], generated.name
+
+
+def test_vit_seed_configs_differ_from_seed_1337_only_in_seed_and_out_dir():
+    from dataclasses import replace
+    from hallm.experiment import load_vision_experiment
+
+    for arm in ("V8-A2", "V4-A0", "V8-A1u4"):
+        m0, t0 = load_vision_experiment(f"configs/runs/{arm}-s1337-in1k.yaml")
+        for seed in (1338, 1339):
+            m, t = load_vision_experiment(f"configs/runs/{arm}-s{seed}-in1k.yaml")
+            assert m == m0
+            assert t.seed == seed and t.out_dir == f"runs/vision/{arm}-s{seed}-in1k"
+            assert replace(t, seed=1337, out_dir=t0.out_dir) == t0
