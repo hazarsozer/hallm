@@ -501,6 +501,20 @@ search, on the 160 and 640 checkpoints, plus GPT-2 124M under Exp 16's quantizer
   band for the better ones; grouping A2 along the other axis makes it much worse (not a grouping artefact).
 - GPT-2 loses 15.0% under Exp 16's g128 RTN: the plain quantizer is harsh in general.
 
+## Experiment 18 — What the tie removes: FFN Jacobian symmetry at 124M (E2, 2026-12-14)
+
+The tied FFN Wᵀ·GELU(Wz) has a symmetric Jacobian (it can only represent gradient fields). Measured on real test
+tokens: the antisymmetric share of A0's FFN Jacobians (0 = symmetric, 0.5 = random). Spec
+`docs/superpowers/specs/2026-12-14-e2-weight-analysis-124m-design.md`; outcome `docs/analysis/2026-12-14-e2-weight-analysis-outcome.md`.
+
+| | init | 16 tok/param | 640 tok/param |
+|---|---|---|---|
+| A0 mean (range over 12 layers) | 0.500 | 0.471 (0.454–0.494) | 0.378 (0.288–0.492) |
+| A2 | 0 | 0 | 0 (≤ 2.3e-32) |
+
+- **Pre-registered reading: support**: A0 keeps an antisymmetric share ≥ 0.25 in 12 of 12 layers at 640, a component
+  W+Wᵀ cannot represent. No rank collapse in A2 (effective rank similar to A0).
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
