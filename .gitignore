@@ -57,3 +57,4 @@ data/in100/*.npy
 data/in1k/*.bin
 data/in1k/*.npy
 data/fineweb100bt/
+docs/thesis/build/
