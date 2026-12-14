@@ -410,6 +410,32 @@ more bytes in both pairs):
 **Caveats.** One size, one dataset, one quantizer (RTN). Calibration-based methods (GPTQ, AWQ) may
 narrow the int4 gap. Which matrices make A2 fragile is not tested.
 
+## Experiment 14 — 124M long training: W+Wᵀ's cost from 16 to 640 tokens/param (2026-11-23)
+
+Does the cost close when an LM is trained far past Chinchilla (~20 tokens/param)? One GPT-2-small-shaped
+pair (12 × 768, context 1024, A0 124.3M params, A2 81.9M), seed 1337, FineWeb-Edu sample-100BT with no window
+repeated, GPT-3 Small recipe, WSD schedule with a cooldown branch ending at each measuring point. UHeM
+`htdmta`, 2 A100 per arm, 79.6B tokens per arm. Spec:
+`docs/superpowers/specs/2026-11-19-124m-long-training-design.md`. Outcome:
+`docs/analysis/2026-11-23-124m-long-training-outcome.md`. Checkpoints: `hf.co/hallm-thesis/hallm-124m`.
+
+| tokens/param | 16 | 32 | 64 | 160 | 320 | 640 |
+|---|---|---|---|---|---|---|
+| A0 test_ppl | 29.05 | 24.23 | 21.72 | 19.67 | 18.90 | 18.22 |
+| A2 test_ppl | 37.88 | 29.71 | 25.67 | 22.81 | 21.77 | 20.96 |
+| cost of W+Wᵀ | 30.42% | 22.60% | 18.19% | 15.99% | 15.19% | 15.06% |
+
+- **Pre-registered rule: shrinks** (g(640) = 15.06 > 2, below g(16) − 2ε = 29.94; slope −2.66 pt per
+  doubling). The fitted line reaches 2% at ~9,900 tokens/param, but the last three points fall only
+  −0.47 pt per doubling: the cost levels off near 15%.
+- Both arms still improve at 640 by the same relative amount (A0 −3.6%, A2 −3.7% from 320), so the gap
+  stops moving. Context 512 and validation give the same curve (within 0.9 points).
+- GPT-2 124M on the same test windows: 27.63 (reference only; different data and recipe). A0 passes it
+  from 32 tokens/param, A2 from 64.
+
+**Caveats.** One seed, one size, one recipe tuned for unshared models. WSD vs the cosine runs of
+Experiments 11–12: the L4 rehearsal measured WSD lowering the cost by 1.7 points (one seed).
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
