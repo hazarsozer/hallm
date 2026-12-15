@@ -53,15 +53,24 @@ def write_shard(batches: Iterable[tuple[list[str], list[str]]],
         for ids, texts in batches:
             keep = [t for i, t in zip(ids, texts, strict=True) if i not in exclude_ids]
             dropped += len(texts) - len(keep)
-            for enc in encode_batch(keep):
-                arr = np.asarray(list(enc) + [EOT], dtype=np.uint16)
-                arr.tofile(f)
-                h.update(arr.tobytes())
-                tokens += arr.size
-                kept += 1
-                since += arr.size
-                if on_flush is not None and since >= flush_every:
-                    f.flush()
-                    on_flush(f.fileno())
-                    since = 0
+            # One write per batch, not per document: per-document writes of a few hundred bytes made shard
+            # preparation crawl on the cluster's network filesystem (2026-12-15). Same bytes, same order.
+            flat: list[int] = []
+            encoded = encode_batch(keep)
+            for enc in encoded:
+                flat.extend(enc)
+                flat.append(EOT)
+            kept += len(encoded)
+            if not flat:
+                continue
+            arr = np.asarray(flat, dtype=np.uint16)
+            buf = arr.tobytes()
+            f.write(buf)
+            h.update(buf)
+            tokens += arr.size
+            since += arr.size
+            if on_flush is not None and since >= flush_every:
+                f.flush()
+                on_flush(f.fileno())
+                since = 0
     return {"tokens": tokens, "docs": kept, "dropped": dropped, "sha256": h.hexdigest()}

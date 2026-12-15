@@ -91,7 +91,10 @@ class BigConfig:
 def _dist() -> tuple[int, int, int]:
     if "WORLD_SIZE" in os.environ and int(os.environ["WORLD_SIZE"]) > 1:
         if not dist.is_initialized():
-            dist.init_process_group("nccl" if torch.cuda.is_available() else "gloo")
+            # 3 h, not the 10 min default: a rank waiting for the prefetcher's next shard must pause the job, not
+            # abort it (the 124M-L6 run, 2026-12-15, died on a 10-min all-reduce timeout while waiting for data).
+            from datetime import timedelta
+            dist.init_process_group("nccl" if torch.cuda.is_available() else "gloo", timeout=timedelta(hours=3))
         rank, world, local = dist.get_rank(), dist.get_world_size(), int(os.environ["LOCAL_RANK"])
         if torch.cuda.is_available():
             torch.cuda.set_device(local)

@@ -34,9 +34,14 @@ mkdir -p "$STORE" runs/big-logs
 rm -f "$STORE/STOP"
 
 $PY -m hallm.big.prefetch --store "$STORE" --groups "$SHARD_GROUPS" --reference "$REF" --seed 1337 \
-  --block-size 1024 --ahead 2 --threads 40 --stop-file "$STORE/STOP" \
+  --block-size 1024 --ahead 4 --threads 40 --stop-file "$STORE/STOP" \
   >> runs/big-logs/prefetch-l6.log 2>&1 &
 PREFETCH=$!
+
+# Head start (2026-12-15): this model consumes a shard in ~11 min, so let the prefetcher get 4 shards ready
+# before training starts (up to 90 min; training also tolerates later waits: 3 h NCCL / loader timeouts).
+for i in $(seq 540); do [ "$(ls "$STORE"/*.bin 2>/dev/null | wc -l)" -ge 4 ] && break; sleep 10; done
+echo "== training starts $(date) with $(ls "$STORE"/*.bin | wc -l) shards ready"
 
 $PY -m torch.distributed.run --nproc_per_node 4 --master_port 29510 scripts/train_big.py \
   --arm A0 --n-layer 6 --n-params-ref 124337664 --tpp-points 16,32,64,160 --out-dir $OUT \
