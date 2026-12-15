@@ -523,6 +523,21 @@ tokens: the antisymmetric share of A0's FFN Jacobians (0 = symmetric, 0.5 = rand
 - **Pre-registered rule: bracketed** (30.39 > 29.72): A2's optimum is near 2×. Best-vs-best cost at L8 is **12.9%**
   (A2 2× vs A0 1×), against 14.4% at the default lr. Tuning A2 does not approach the 2% bar. One seed.
 
+## Experiment 20 — ViT follow-up seeds: Experiment 9's vision verdict at three seeds (2026-12-15)
+
+The 2026-09-18 trigger had fired (7.94-point gap at one seed) but its seeds were never run; now done. Spec
+`docs/superpowers/specs/2026-12-14-vit-followup-seeds-design.md`; outcome `docs/analysis/2026-12-15-vit-followup-seeds-outcome.md`.
+
+| top-1 % (s1337 / s1338 / s1339) | mean |
+|---|---|
+| V4-A0: 39.27 / 38.34 / 39.39 | 39.00 |
+| V8-A2: 31.33 / 30.92 / 30.41 | 30.89 |
+| V8-A1u4: 41.38 / 41.33 / 41.40 | 41.37 |
+
+- **W+Wᵀ below the same-storage shallow ViT in every seed** (−8.11 ± 0.46 points); **looping beats W+Wᵀ** at matched
+  storage and compute (+10.48 ± 0.27), and beats the shallow model in every seed. The pre-registered rules now give
+  the verdict Experiment 9 could only describe. Scope: the short pass-matched recipe, not HaLViT's.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
