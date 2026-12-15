@@ -44,7 +44,7 @@ for i in $(seq 540); do [ "$(ls "$STORE"/*.bin 2>/dev/null | wc -l)" -ge 4 ] && 
 echo "== training starts $(date) with $(ls "$STORE"/*.bin | wc -l) shards ready"
 
 $PY -m torch.distributed.run --nproc_per_node 4 --master_port 29510 scripts/train_big.py \
-  --arm A0 --n-layer 6 --n-params-ref 124337664 --tpp-points 16,32,64,160 --out-dir $OUT \
+  --arm A0 --n-layer 6 --n-params-ref 124337664 --tpp-points 16,32,64,160,320 --out-dir $OUT \
   --groups-file $SHARD_GROUPS --stream-store $STORE --micro-batch 32 --grad-accum 4 --compile true \
   --hf-repo hallm-thesis/hallm-124m --max-wall-s $WALL_S --checkpoint-every 500 --val-every 250 \
   $EXTRA >> runs/big-logs/L6.log 2>&1 &

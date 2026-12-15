@@ -50,3 +50,18 @@ checkpoints if time allows; the existing pair's A0 for reference.
 
 One seed; recipe tuned for the 12-layer unshared model; stops at 160 tokens per parameter, below the pair's plateau
 region (320–640).
+
+## 6. Extension to T = 320 (amendment 2026-12-15 ~22:00, before any T = 320 number exists)
+
+**Decided after seeing the T = 16–160 results** (h = +13.98, +6.14, +1.52, −1.12; headline "no difference shown"), on
+Hazar's go, because h fell at every point and T = 160 landed just inside the band. The report must state that the
+extension was chosen after the 160 result.
+
+- Run: the same `124M-L6-A0-s1337`, resumed from its main checkpoint at step 30,356 with measuring points
+  16, 32, 64, 160, **320** (branch 60,712 → end 75,890, the pair's exact 320 step and token count). Nothing about the
+  earlier points changes.
+- Rule: unchanged (h as §3, band ±1.2). Verdict at T = 320 reported on its own; the T = 160 headline stays as read.
+- **Prediction (written before the run):** h(320) ≈ −2% (W+Wᵀ better, just outside the band). Basis: A2 improves
+  22.81 → 21.77 (−4.57%) from 160 to 320; if L6 improves no more than A0 did over the same step (−3.90%), L6 ≈ 22.17
+  and h ≈ −1.8%. A smaller L6 gain (saturation) makes h more negative; a larger one (L6 ≥ A2's −4.6%) keeps it in the band.
+- Cost: ~45.5k steps, ~7–8 h on one a100x4q node, ~2,000 CPU-hours.
