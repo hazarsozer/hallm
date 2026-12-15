@@ -538,6 +538,21 @@ The 2026-09-18 trigger had fired (7.94-point gap at one seed) but its seeds were
   storage and compute (+10.48 ± 0.27), and beats the shallow model in every seed. The pre-registered rules now give
   the verdict Experiment 9 could only describe. Scope: the short pass-matched recipe, not HaLViT's.
 
+## Experiment 21 — 124M iso-storage baseline: W+Wᵀ vs a dense half-depth model (2026-12-15)
+
+`124M-L6-A0-s1337`: unshared, 6 layers, same stored weights as `124M-A2` (81.86M vs 81.87M), same data, order and
+branch steps. Spec `docs/superpowers/specs/2026-12-14-124m-iso-storage-design.md`; outcome
+`docs/analysis/2026-12-15-124m-iso-storage-outcome.md`.
+
+| tokens/param | 16 | 32 | 64 | 160 |
+|---|---|---|---|---|
+| L6 test_ppl | 33.24 | 27.99 | 25.29 | 23.07 |
+| A2 test_ppl | 37.88 | 29.71 | 25.67 | 22.81 |
+| A2 vs L6 | +13.98% | +6.14% | +1.52% | −1.12% |
+
+- **Pre-registered rule (band ±1.2):** dense half-depth better at 16, 32, 64; **no difference shown at 160 (headline)**,
+  W+Wᵀ nominally ahead. W+Wᵀ catches up at every doubling, at twice the compute per token. One seed.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
