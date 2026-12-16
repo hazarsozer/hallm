@@ -44,6 +44,11 @@ class ModelConfig:
     dropout: float = 0.0
     bias: bool = False             # nanoGPT-style: no bias in Linear/LayerNorm
     tie_embeddings: bool = True    # LM head weight-tied to token embedding (keeps embed floor equal)
+    # GPT-2's residual-projection init (E7, spec 2026-12-16): the attention and FFN output projections start
+    # at std 0.02/sqrt(2·n_layer). Init only; default off, so every earlier run and checkpoint is unchanged.
+    # Unshared arms only: under W+Wᵀ the output projections are W_qᵀ and W1ᵀ, so the same scaling would
+    # also scale the queries and the FFN up-projection.
+    residual_scale_init: bool = False
 
     # --- sharing knobs (the four arms live here) ---
     share_cross_layer: bool = False   # A1/A3 — reuse blocks across layers (ALBERT, depth)
@@ -73,6 +78,10 @@ class ModelConfig:
                 raise ValueError("loop_pass2 cannot be combined with intra-layer (W+Wᵀ) sharing")
             if self.bias:
                 raise ValueError("loop_pass2 assumes bias=False (the transposed pass has no bias)")
+        if self.residual_scale_init and (
+            self.share_cross_layer or self.share_intra_ffn or self.share_intra_attn
+        ):
+            raise ValueError("residual_scale_init is defined for the unshared arm (A0) only")
 
     @property
     def head_dim(self) -> int:

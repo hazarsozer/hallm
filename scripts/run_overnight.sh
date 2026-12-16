@@ -4,6 +4,7 @@
 #   e2  weight analysis at 124M        (spec docs/superpowers/specs/2026-12-14-e2-weight-analysis-124m-design.md)
 #   e4  L8-A2-s1337 at 4x peak LR      (spec docs/superpowers/specs/2026-12-14-e4-a2-lr4x-l8-design.md)
 #   vit the fired ViT follow-up seeds  (spec docs/superpowers/specs/2026-12-14-vit-followup-seeds-design.md)
+#   e7  L16-A0-s1337 with GPT-2 residual init (spec docs/superpowers/specs/2026-12-16-e7-residual-scaling-l16-design.md)
 #
 #   bash scripts/run_overnight.sh            # all steps, in order; finished steps are skipped
 #   bash scripts/run_overnight.sh e4 vit     # only these steps (still in the fixed order)
@@ -28,6 +29,7 @@ export PYTHONUNBUFFERED=1
 PY=(uv run --group eval python)
 
 E4_RUN=L8-A2-s1337-lr4x
+E7_RUN=L16-A0-s1337-rs
 VIT_QUEUE=configs/runs/queue-vision-in1k-seeds.txt
 
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$LOGDIR/overnight.log"; }
@@ -69,6 +71,17 @@ e4() {
   cp "runs/ladder/$E4_RUN/manifest.json" "results/manifests/$E4_RUN.json"
 }
 
+# --- e7 -----------------------------------------------------------------------------------------
+e7_done() { [ -f "results/runs/$E7_RUN.json" ] && [ -f "results/manifests/$E7_RUN.json" ]; }
+e7() {
+  # L16-A0-s1337 itself predates manifests; its seed-1338 twin's manifest holds the train/val hashes
+  "${PY[@]}" scripts/verify_data_sha.py --data "$WIKITEXT" \
+    --manifest results/manifests/L16-A0-s1338.json --test-from results/runs/L16-A0-s1337.json
+  "${PY[@]}" scripts/run_queue.py --queue configs/runs/queue-e7-rs.txt --data "$WIKITEXT" --results-dir results/runs
+  [ -f "results/runs/$E7_RUN.json" ] || { echo "no result for $E7_RUN"; return 1; }
+  cp "runs/ladder/$E7_RUN/manifest.json" "results/manifests/$E7_RUN.json"
+}
+
 # --- vit ----------------------------------------------------------------------------------------
 vit_runs() { sed -e 's|.*/||' -e 's|\.yaml$||' "$VIT_QUEUE"; }
 vit_done() {
@@ -97,7 +110,7 @@ vit() {
 }
 
 # --- driver -------------------------------------------------------------------------------------
-STEPS=(e1 e2 e4 vit)
+STEPS=(e1 e2 e4 vit e7)
 if [ "$#" -gt 0 ]; then
   for s in "$@"; do [[ " ${STEPS[*]} " == *" $s "* ]] || { echo "unknown step $s (have: ${STEPS[*]})"; exit 2; }; done
   WANT=" $* "

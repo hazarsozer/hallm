@@ -20,6 +20,8 @@ from hallm.model.sharing import build_blocks
 class ViT(nn.Module):
     def __init__(self, cfg: VisionConfig) -> None:
         super().__init__()
+        if cfg.residual_scale_init:
+            raise ValueError("residual_scale_init is implemented for the GPT only, not the ViT")
         self.cfg = cfg
         self.patch = nn.Conv2d(3, cfg.n_embd, kernel_size=cfg.patch_size, stride=cfg.patch_size)
         self.cls_token = nn.Parameter(torch.zeros(1, 1, cfg.n_embd))

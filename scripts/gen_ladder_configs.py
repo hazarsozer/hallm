@@ -310,6 +310,28 @@ def generate_vit_seeds(out_dir: str | Path, include_1337: bool = False) -> list[
     return queue
 
 
+# --- E7: GPT-2 residual init on the deep unshared baseline (docs/thesis/review/EXPERIMENTS.md E7) --------------
+# Spec docs/superpowers/specs/2026-12-16-e7-residual-scaling-l16-design.md. L16-A0-s1337 with the attention and FFN
+# output projections initialised at std 0.02/sqrt(2L), via `model_overrides`; shape, arm and TRAIN verbatim.
+# The 4-part id keeps the run out of the ladder tables, as the LR probes.
+E7_RUNS = [("L16", "s30x2", "A0", 1337)]
+
+
+def generate_e7(out_dir: str | Path) -> list[str]:
+    """Write E7's config and queue-e7-rs.txt; return the queue's entries."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    queue: list[str] = []
+    for rung, shape, arm, seed in E7_RUNS:
+        name = f"{rung}-{arm}-s{seed}-rs"
+        spec = {"shape": shape, "arm": arm, "model_overrides": {"residual_scale_init": True},
+                "train": {**TRAIN, "seed": seed, "out_dir": f"runs/ladder/{name}"}}
+        (out / f"{name}.yaml").write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+        queue.append((out / f"{name}.yaml").as_posix())
+    (out / "queue-e7-rs.txt").write_text("\n".join(queue) + "\n", encoding="utf-8")
+    return queue
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="configs/runs")
@@ -327,7 +349,13 @@ def main() -> None:
                     help="generate the LR-probe configs (½×, 2×, and E4's A2 4×) + their queues")
     ap.add_argument("--vit-seeds", action="store_true",
                     help="generate the ViT ImageNet-1k follow-up seeds + queue-vision-in1k-seeds.txt")
+    ap.add_argument("--e7", action="store_true",
+                    help="generate E7's residual-init L16-A0 config + queue-e7-rs.txt")
     args = ap.parse_args()
+    if args.e7:
+        queue = generate_e7(args.out)
+        print(f"wrote {len(queue)} E7 config to {args.out}/, queue-e7-rs.txt lists it")
+        return
     if args.lr_probes:
         queue = generate_lr_probes(args.out)
         print(f"wrote the LR-probe configs to {args.out}/; queue-e4-lr4x.txt lists {len(queue)} run")

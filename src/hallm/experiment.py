@@ -1,12 +1,14 @@
 """Load an experiment (model + training) config from YAML (NFR-1: file-based, not hard-coded).
 
 A config names a `shape` (one of `SHAPES`) or an explicit `model:` block, an `arm` (A0–A3 or an
-ablation), and an optional `train:` override block. The four arm configs differ ONLY in `arm`, so the
+ablation), an optional `model_overrides:` block (ModelConfig fields set on top of the shape, e.g. E7's
+`residual_scale_init`), and an optional `train:` override block. The four arm configs differ ONLY in `arm`, so the
 matched-budget control is structurally guaranteed.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace as _dc_replace
 from pathlib import Path
 
 import yaml
@@ -24,6 +26,8 @@ def load_experiment(path: str | Path) -> tuple[ModelConfig, TrainConfig]:
         base = ModelConfig(**spec["model"])
     else:
         raise ValueError(f"{path}: config must define either `shape` or `model`")
+    if "model_overrides" in spec:
+        base = _dc_replace(base, **spec["model_overrides"])   # unknown field → TypeError
 
     model_cfg = arm_config(base, spec.get("arm", "A0"))
     train_cfg = TrainConfig(**spec.get("train", {}))

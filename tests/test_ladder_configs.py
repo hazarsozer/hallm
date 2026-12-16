@@ -349,3 +349,34 @@ def test_vit_seed_configs_differ_from_seed_1337_only_in_seed_and_out_dir():
             assert m == m0
             assert t.seed == seed and t.out_dir == f"runs/vision/{arm}-s{seed}-in1k"
             assert replace(t, seed=1337, out_dir=t0.out_dir) == t0
+
+
+def test_committed_e7_config_matches_the_generator(tmp_path):
+    from scripts.gen_ladder_configs import generate_e7
+
+    queue = generate_e7(tmp_path)
+    assert [Path(q).stem for q in queue] == ["L16-A0-s1337-rs"]
+    for generated in tmp_path.iterdir():
+        committed = Path("configs/runs") / generated.name
+        if generated.suffix == ".yaml":
+            assert committed.read_text() == generated.read_text(), generated.name
+        else:
+            assert committed.read_text().splitlines() == [
+                f"configs/runs/{Path(p).name}" for p in generated.read_text().splitlines()], generated.name
+
+
+def test_existing_generators_still_reproduce_the_committed_configs(tmp_path):
+    """E7 added a generator option and a loader key; every config the other generators write is still the committed
+    file byte for byte (queues compared by entry name, since they point into tmp_path here)."""
+    import scripts.gen_ladder_configs as g
+
+    for fn in (g.generate, g.generate_p1, g.generate_pilot, g.generate_bridge, g.generate_transposed,
+               g.generate_reuse, g.generate_l16fw, g.generate_lr_probes):
+        out = tmp_path / fn.__name__
+        fn(out)
+        for generated in sorted(out.glob("*.yaml")):
+            committed = Path("configs/runs") / generated.name
+            if committed.exists():
+                assert committed.read_text() == generated.read_text(), (fn.__name__, generated.name)
+    assert not any("model_overrides" in p.read_text() for p in Path("configs/runs").glob("*.yaml")
+                   if not p.stem.endswith("-rs"))
