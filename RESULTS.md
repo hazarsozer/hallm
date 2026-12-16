@@ -544,14 +544,16 @@ The 2026-09-18 trigger had fired (7.94-point gap at one seed) but its seeds were
 branch steps. Spec `docs/superpowers/specs/2026-12-14-124m-iso-storage-design.md`; outcome
 `docs/analysis/2026-12-15-124m-iso-storage-outcome.md`.
 
-| tokens/param | 16 | 32 | 64 | 160 |
-|---|---|---|---|---|
-| L6 test_ppl | 33.24 | 27.99 | 25.29 | 23.07 |
-| A2 test_ppl | 37.88 | 29.71 | 25.67 | 22.81 |
-| A2 vs L6 | +13.98% | +6.14% | +1.52% | −1.12% |
+| tokens/param | 16 | 32 | 64 | 160 | 320 (extension) |
+|---|---|---|---|---|---|
+| L6 test_ppl | 33.24 | 27.99 | 25.29 | 23.07 | 22.24 |
+| A2 test_ppl | 37.88 | 29.71 | 25.67 | 22.81 | 21.77 |
+| A2 vs L6 | +13.98% | +6.14% | +1.52% | −1.12% | **−2.10%** |
 
 - **Pre-registered rule (band ±1.2):** dense half-depth better at 16, 32, 64; **no difference shown at 160 (headline)**,
   W+Wᵀ nominally ahead. W+Wᵀ catches up at every doubling, at twice the compute per token. One seed.
+- **Extension to 320** (chosen after the 160 result; rule unchanged, prediction ≈ −1.8% written first): **W+Wᵀ better**,
+  −2.10%. At enough training, W+Wᵀ beats the same-storage half-depth model, at 2× its compute.
 
 ## Memory accounting
 

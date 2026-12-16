@@ -37,3 +37,22 @@ beyond 160 is untested (L6 stops at 160; A2 alone continues to 640).
 ## Limits
 
 One seed per arm; recipe tuned for the 12-layer unshared model; stops at 160 tokens/param.
+
+## Extension to T = 320 (prereg §6, ab3f9f8; decided after the 160 result)
+
+Job 595642, 2026-12-15 22:00 → 2026-12-16 04:31 (COMPLETED), resumed from main step 30,356; branch end 75,890 = the
+pair's 320 step and token count (asserted equal).
+
+| tokens/param | A0 | L6 | A2 | h = A2 vs L6 |
+|---|---|---|---|---|
+| 160 | 19.668 | 23.073 | 22.814 | −1.12% |
+| **320** | 18.897 | 22.236 | 21.769 | **−2.10%** |
+
+Context 512: −2.11%; validation: −2.09%.
+
+**Verdict at T = 320: W+Wᵀ better** (h = −2.10 < −1.2). Prediction written before the run: ≈ −1.8%. L6 improved −3.63%
+from 160 to 320, slightly less than A0 (−3.92%) and A2 (−4.58%); its gap to A0 keeps widening (17.31% → 17.67%).
+
+**Reading, scoped:** at the GPT-2-small width, with enough training (≥ 320 tokens per parameter here), a W+Wᵀ model
+beats an unshared model with the same stored weights (half the depth), by 2.1%, at twice its compute per token. One
+seed per arm; the extension to 320 was chosen after seeing 160; the margin is just outside the single-run band.
