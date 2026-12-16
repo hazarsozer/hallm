@@ -555,6 +555,21 @@ branch steps. Spec `docs/superpowers/specs/2026-12-14-124m-iso-storage-design.md
 - **Extension to 320** (chosen after the 160 result; rule unchanged, prediction ≈ −1.8% written first): **W+Wᵀ better**,
   −2.10%. At enough training, W+Wᵀ beats the same-storage half-depth model, at 2× its compute.
 
+## Experiment 22 — Inference memory and speed at 124M (E15, 2026-12-16)
+
+Descriptive measurement, RTX 4070 SUPER, bf16, T = 160 checkpoints. Spec
+`docs/superpowers/specs/2026-12-16-e15-inference-124m-design.md`; outcome `docs/analysis/2026-12-16-e15-inference-outcome.md`.
+
+| | weights on GPU | prefill B=8 (compiled) | naive decode B=1 |
+|---|---|---|---|
+| A0, 12 layers | 498 MB | 193k tok/s | 320 tok/s |
+| A2 W+Wᵀ, 12 layers | 328 MB (−34%) | 196k tok/s | 371 tok/s |
+| L6, 6 layers (A2's bytes) | 328 MB | 306k tok/s | 511 tok/s |
+
+- W+Wᵀ saves 34% of weight memory at 124M (embeddings unshared) and **costs no speed** against A0; at batch 1 it is
+  slightly faster (fewer weight bytes to read). Against the same-storage L6 it is ~40% slower, the price of its 2.1%
+  better perplexity at 320 tok/param (Exp 21). No KV cache in our GPT; one GPU.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
