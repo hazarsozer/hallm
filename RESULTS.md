@@ -567,7 +567,7 @@ Descriptive measurement, RTX 4070 SUPER, bf16, T = 160 checkpoints. Spec
 | L6, 6 layers (A2's bytes) | 328 MB | 306k tok/s | 511 tok/s |
 
 - W+Wᵀ saves 34% of weight memory at 124M (embeddings unshared) and **costs no speed** against A0; at batch 1 it is
-  slightly faster (fewer weight bytes to read). Against the same-storage L6 it is ~40% slower, the price of its 2.1%
+  slightly faster (fewer weight bytes to read). Against the same-storage L6 it is 17–41% slower, the price of its 2.1%
   better perplexity at 320 tok/param (Exp 21). No KV cache in our GPT; one GPU.
 
 ## Memory accounting

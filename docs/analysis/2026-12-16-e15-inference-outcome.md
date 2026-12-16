@@ -16,8 +16,8 @@ Reading (descriptive, as pre-registered):
   W and as Wᵀ adds no visible overhead on this stack. At batch 1, where weight reads dominate, A2 is 16% faster than A0
   in naive decode and 17% faster in eager prefill, consistent with reading fewer unique weight bytes; with compilation
   the gap shrinks to 6%.
-- **Against L6 (same bytes):** the half-depth model is 1.4–1.7× faster than A2 everywhere (half the layers). So at equal
-  storage W+Wᵀ trades speed for quality: 2.1% better perplexity at 320 tokens/param (Exp 21) for ~40% lower throughput.
+- **Against L6 (same bytes):** the half-depth model is 1.2–1.7× faster than A2 everywhere (half the layers). So at equal
+  storage W+Wᵀ trades speed for quality: 2.1% better perplexity at 320 tokens/param (Exp 21) for 17–41% lower throughput.
 
 Not reliable, not used: peak memory during prefill (allocator caching across models in one process made eager and
 compiled peaks inconsistent). Limits: no KV cache in our GPT (naive decode re-runs the context), no quantized kernels,
