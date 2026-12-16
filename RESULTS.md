@@ -570,6 +570,15 @@ Descriptive measurement, RTX 4070 SUPER, bf16, T = 160 checkpoints. Spec
   slightly faster (fewer weight bytes to read). Against the same-storage L6 it is 17–41% slower, the price of its 2.1%
   better perplexity at 320 tok/param (Exp 21). No KV cache in our GPT; one GPU.
 
+## Experiment 23 — GPT-2 residual scaling does not help the L16 baseline (E7, 2026-12-17)
+
+`L16-A0-s1337` re-run with GPT-2's 1/√(2L) init on the residual output projections: val_ppl 24.117 against 23.977
+without it. Spec `docs/superpowers/specs/2026-12-16-e7-residual-scaling-l16-design.md`; outcome
+`docs/analysis/2026-12-17-e7-residual-scaling-outcome.md`.
+
+- **Pre-registered rule: no handicap detected** (inside the ±0.85% band; nominally 0.58% worse). The unscaled
+  baseline was not handicapped, so the depth ladder (Exp 3) stands. One seed.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
