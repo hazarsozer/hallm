@@ -231,6 +231,107 @@ def generate_l16fw(out_dir: str | Path) -> list[str]:
     return queues
 
 
+# --- Learning-rate probes (P5 / T-002, T-005; E4 of docs/thesis/review/EXPERIMENTS.md) ------------------
+# A probe is a ladder run at its rung's shape with lr and min_lr both scaled by one factor; everything else is
+# TRAIN verbatim. The ½× and 2× probes of 2026-08-31 were written by hand (commit b26763d); this generator
+# reproduces them byte for byte (tests/test_ladder_configs.py) and adds A2's 4× probe at L8 (spec
+# docs/superpowers/specs/2026-12-14-e4-a2-lr4x-l8-design.md). The 4-part run ids stay invisible to
+# parse_run_id, as before, so probes never enter the ladder tables.
+LR_SEGMENTS = {"lrhalf": 0.5, "lr2x": 2.0, "lr4x": 4.0}
+LR_PROBES = [  # (rung, shape, run-ID arm tag, segments); the A2 4× probe is E4
+    ("L8", "s30", "A0", ["lr2x", "lrhalf"]),
+    ("L8", "s30", "A2", ["lr2x", "lrhalf", "lr4x"]),
+    ("L7", "s30l7", "A0", ["lr2x"]),
+    ("L8", "s30", "A2attn", ["lr2x"]),
+]
+LR_QUEUES = {  # queue file -> its entries, in drain order
+    "queue-t002-lr.txt": ["L8-A0-s1337-lr2x", "L8-A2-s1337-lr2x", "L8-A0-s1337-lrhalf", "L8-A2-s1337-lrhalf"],
+    "queue-t005-a2attn-lr.txt": ["L8-A2attn-s1337-lr2x", "L7-A0-s1337-lr2x"],
+    "queue-e4-lr4x.txt": ["L8-A2-s1337-lr4x"],
+}
+
+
+def generate_lr_probes(out_dir: str | Path, seed: int = 1337) -> list[str]:
+    """Write every LR-probe config and its queues; return the E4 queue's entries."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for rung, shape, tag, segments in LR_PROBES:
+        for segment in segments:
+            name = f"{rung}-{tag}-s{seed}-{segment}"
+            k = LR_SEGMENTS[segment]
+            train = {**TRAIN, "lr": TRAIN["lr"] * k, "min_lr": TRAIN["min_lr"] * k,
+                     "seed": seed, "out_dir": f"runs/ladder/{name}"}
+            spec = {"shape": shape, "arm": ARM_FOR_TAG.get(tag, tag), "train": train}
+            (out / f"{name}.yaml").write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+    for qname, names in LR_QUEUES.items():
+        (out / qname).write_text("\n".join((out / f"{n}.yaml").as_posix() for n in names) + "\n", encoding="utf-8")
+    return [(out / f"{n}.yaml").as_posix() for n in LR_QUEUES["queue-e4-lr4x.txt"]]
+
+
+# --- ViT follow-up seeds (spec 2026-09-18-vit-pass-matched-design.md §6 trigger) ---------------------------
+# The ImageNet-1k arms of 2026-09-18 were written by hand (commit 12f5996); this generator reproduces the
+# seed-1337 files byte for byte and writes the fired §6 follow-up: V8-A2 and V4-A0 at seeds 1338/1339, plus
+# V8-A1u4 at the same two seeds "so the three-way comparison stays paired". Recipe unchanged.
+VIT_TRAIN = dict(
+    lr=6.0e-4, min_lr=6.0e-5, warmup_steps=200, max_steps=50_000, weight_decay=0.1, grad_clip=1.0,
+    batch_size=256, grad_accum=1, crop_size=112, label_smoothing=0.1, dtype="bfloat16", deterministic=True,
+    eval_interval=1000, checkpoint_interval=1000,
+)
+VIT_IN1K_ARMS = [("V4", "v4-in1k", "A0"), ("V8", "v8-in1k", "A0"), ("V8", "v8-in1k", "A2"),
+                 ("V8", "v8-in1k", "A1u4"), ("V8", "v8-in1k", "A1u4t")]
+VIT_FOLLOWUP = [("V8", "A2"), ("V4", "A0"), ("V8", "A1u4")]   # spec §6: the trigger pair, then V8-A1u4
+VIT_FOLLOWUP_SEEDS = [1338, 1339]
+
+
+def _vit_in1k_spec(depth: str, vshape: str, arm: str, seed: int) -> tuple[str, dict]:
+    name = f"{depth}-{arm}-s{seed}-in1k"
+    return name, {"vshape": vshape, "arm": arm,
+                  "train": {**VIT_TRAIN, "seed": seed, "out_dir": f"runs/vision/{name}",
+                            "dataset": "imagenet-1k", "eval_subsample": 10}}
+
+
+def generate_vit_seeds(out_dir: str | Path, include_1337: bool = False) -> list[str]:
+    """Write the six follow-up configs (seed-major: both seeds' trigger pair first) and
+    queue-vision-in1k-seeds.txt; with include_1337 also the five seed-1337 arms (for the byte-identity test)."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    shapes = {(d, a): v for d, v, a in VIT_IN1K_ARMS}
+    if include_1337:
+        for depth, vshape, arm in VIT_IN1K_ARMS:
+            name, spec = _vit_in1k_spec(depth, vshape, arm, 1337)
+            (out / f"{name}.yaml").write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+    queue: list[str] = []
+    for seed in VIT_FOLLOWUP_SEEDS:
+        for depth, arm in VIT_FOLLOWUP:
+            name, spec = _vit_in1k_spec(depth, shapes[(depth, arm)], arm, seed)
+            (out / f"{name}.yaml").write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+            queue.append((out / f"{name}.yaml").as_posix())
+    (out / "queue-vision-in1k-seeds.txt").write_text("\n".join(queue) + "\n", encoding="utf-8")
+    return queue
+
+
+# --- E7: GPT-2 residual init on the deep unshared baseline (docs/thesis/review/EXPERIMENTS.md E7) --------------
+# Spec docs/superpowers/specs/2026-12-16-e7-residual-scaling-l16-design.md. L16-A0-s1337 with the attention and FFN
+# output projections initialised at std 0.02/sqrt(2L), via `model_overrides`; shape, arm and TRAIN verbatim.
+# The 4-part id keeps the run out of the ladder tables, as the LR probes.
+E7_RUNS = [("L16", "s30x2", "A0", 1337)]
+
+
+def generate_e7(out_dir: str | Path) -> list[str]:
+    """Write E7's config and queue-e7-rs.txt; return the queue's entries."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    queue: list[str] = []
+    for rung, shape, arm, seed in E7_RUNS:
+        name = f"{rung}-{arm}-s{seed}-rs"
+        spec = {"shape": shape, "arm": arm, "model_overrides": {"residual_scale_init": True},
+                "train": {**TRAIN, "seed": seed, "out_dir": f"runs/ladder/{name}"}}
+        (out / f"{name}.yaml").write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+        queue.append((out / f"{name}.yaml").as_posix())
+    (out / "queue-e7-rs.txt").write_text("\n".join(queue) + "\n", encoding="utf-8")
+    return queue
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="configs/runs")
@@ -244,7 +345,25 @@ def main() -> None:
                     help="generate the data-reuse configs + queue-reuse-s<seed>-g<gpu>.txt")
     ap.add_argument("--l16fw", action="store_true",
                     help="generate the L16 FineWeb-Edu budget configs + queue-l16fw-s<seed>-g<gpu>.txt")
+    ap.add_argument("--lr-probes", action="store_true",
+                    help="generate the LR-probe configs (½×, 2×, and E4's A2 4×) + their queues")
+    ap.add_argument("--vit-seeds", action="store_true",
+                    help="generate the ViT ImageNet-1k follow-up seeds + queue-vision-in1k-seeds.txt")
+    ap.add_argument("--e7", action="store_true",
+                    help="generate E7's residual-init L16-A0 config + queue-e7-rs.txt")
     args = ap.parse_args()
+    if args.e7:
+        queue = generate_e7(args.out)
+        print(f"wrote {len(queue)} E7 config to {args.out}/, queue-e7-rs.txt lists it")
+        return
+    if args.lr_probes:
+        queue = generate_lr_probes(args.out)
+        print(f"wrote the LR-probe configs to {args.out}/; queue-e4-lr4x.txt lists {len(queue)} run")
+        return
+    if args.vit_seeds:
+        queue = generate_vit_seeds(args.out)
+        print(f"wrote {len(queue)} ViT follow-up configs to {args.out}/, queue-vision-in1k-seeds.txt lists them")
+        return
     if args.l16fw:
         queues = generate_l16fw(args.out)
         print(f"wrote 18 L16 FineWeb-Edu configs to {args.out}/ and {len(queues)} per-GPU queues")

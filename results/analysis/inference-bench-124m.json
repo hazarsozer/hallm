@@ -1,0 +1,55 @@
+{
+ "device": "NVIDIA GeForce RTX 4070 SUPER",
+ "torch": "2.13.0+cu130",
+ "checkpoint": "final_tpp160",
+ "models": {
+  "A0 (12 layers) [eager]": {
+   "params": 124337664,
+   "weight_bytes_gpu_fp32": 498150400,
+   "prefill_b1_tok_s": 104223.49945921154,
+   "naive_decode_b1_tok_s": 320.1788158535428,
+   "prefill_b8_tok_s": 143557.32400240182,
+   "naive_decode_b8_tok_s": 995.6262624558005,
+   "peak_mem_prefill_b8_bytes": 4097234432
+  },
+  "A0 (12 layers) [compiled]": {
+   "params": 124337664,
+   "weight_bytes_gpu_fp32": 498150400,
+   "prefill_b1_tok_s": 136861.01506681318,
+   "prefill_b8_tok_s": 193082.55352640754,
+   "peak_mem_prefill_b8_bytes": 1549025792
+  },
+  "A2 W+W\u1d40 (12 layers) [eager]": {
+   "params": 81870336,
+   "weight_bytes_gpu_fp32": 328281088,
+   "prefill_b1_tok_s": 121420.46789150972,
+   "naive_decode_b1_tok_s": 371.2980029965578,
+   "prefill_b8_tok_s": 142041.4571986617,
+   "naive_decode_b8_tok_s": 1058.8502900773988,
+   "peak_mem_prefill_b8_bytes": 3832468992
+  },
+  "A2 W+W\u1d40 (12 layers) [compiled]": {
+   "params": 81870336,
+   "weight_bytes_gpu_fp32": 328281088,
+   "prefill_b1_tok_s": 145340.54401699785,
+   "prefill_b8_tok_s": 195938.19316537274,
+   "peak_mem_prefill_b8_bytes": 1252019200
+  },
+  "L6 (6 layers, A2's storage) [eager]": {
+   "params": 81861120,
+   "weight_bytes_gpu_fp32": 328244224,
+   "prefill_b1_tok_s": 146678.6663733986,
+   "naive_decode_b1_tok_s": 510.52944244208925,
+   "prefill_b8_tok_s": 199659.73021668306,
+   "naive_decode_b8_tok_s": 1801.311455358317,
+   "peak_mem_prefill_b8_bytes": 3832432128
+  },
+  "L6 (6 layers, A2's storage) [compiled]": {
+   "params": 81861120,
+   "weight_bytes_gpu_fp32": 328244224,
+   "prefill_b1_tok_s": 190248.27055007816,
+   "prefill_b8_tok_s": 306386.832136559,
+   "peak_mem_prefill_b8_bytes": 3830990336
+  }
+ }
+}

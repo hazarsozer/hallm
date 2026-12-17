@@ -31,3 +31,46 @@ def write_until(batches: Iterable[list[str]], encode_batch: Callable[[list[str]]
                 if n >= max_tokens:
                     return n
     return n
+
+
+def write_shard(batches: Iterable[tuple[list[str], list[str]]],
+                encode_batch: Callable[[list[str]], list[list[int]]],
+                out_path: str | Path, exclude_ids: frozenset[str] | set[str],
+                on_flush: Callable[[int], None] | None = None,
+                flush_every: int = 32 * 1024 * 1024) -> dict[str, int]:
+    """Encode one whole source shard (every document, EOT after each) to `out_path`, skipping
+    documents whose id is in `exclude_ids` (the held-out set). `batches` yields (ids, texts) pairs
+    in source order. Returns token, kept-document and dropped-document counts and the sha256 of the bytes written.
+
+    `on_flush(fd)` is called after every ~`flush_every` tokens written (the file is flushed first),
+    so a caller can fsync + evict the written bytes from the page cache while a large file grows."""
+    import hashlib
+
+    tokens = kept = dropped = 0
+    since = 0
+    h = hashlib.sha256()
+    with open(out_path, "wb") as f:
+        for ids, texts in batches:
+            keep = [t for i, t in zip(ids, texts, strict=True) if i not in exclude_ids]
+            dropped += len(texts) - len(keep)
+            # One write per batch, not per document: per-document writes of a few hundred bytes made shard
+            # preparation crawl on the cluster's network filesystem (2026-12-15). Same bytes, same order.
+            flat: list[int] = []
+            encoded = encode_batch(keep)
+            for enc in encoded:
+                flat.extend(enc)
+                flat.append(EOT)
+            kept += len(encoded)
+            if not flat:
+                continue
+            arr = np.asarray(flat, dtype=np.uint16)
+            buf = arr.tobytes()
+            f.write(buf)
+            h.update(buf)
+            tokens += arr.size
+            since += arr.size
+            if on_flush is not None and since >= flush_every:
+                f.flush()
+                on_flush(f.fileno())
+                since = 0
+    return {"tokens": tokens, "docs": kept, "dropped": dropped, "sha256": h.hexdigest()}

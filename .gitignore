@@ -56,3 +56,5 @@ data/in100/*.npy
 # ImageNet-1k memmaps: 62.97 GB train + 2.46 GB val. SOURCE.json IS tracked (provenance).
 data/in1k/*.bin
 data/in1k/*.npy
+data/fineweb100bt/
+docs/thesis/build/

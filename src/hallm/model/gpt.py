@@ -5,12 +5,15 @@ embeddings, L pre-LN transformer blocks, a final LayerNorm, and a weight-tied LM
 that varies across the four arms is which weights are shared — all handled inside `sharing.py` and the
 `build_blocks` cross-layer helper, so this file is identical for every arm (NFR-6).
 
-NOTE (Term-2 refinement, not needed for the smoke test): residual-projection weights are left at the
-plain N(0, 0.02) init; the 1/sqrt(2L) GPT-2 residual-scaling could be added for real-training quality,
-with a decision on how to handle it for the shared (transposed) projections.
+Residual-projection init: by default every weight starts at N(0, 0.02²), the GPT-2 1/sqrt(2L) scaling
+of the output projections is not applied. `ModelConfig.residual_scale_init` turns it on for the unshared
+arm (E7, spec 2026-12-16): the attention and FFN output projections are multiplied by 1/sqrt(2L) after
+the plain init, so the RNG stream, and with it every other weight, is the same as without the flag.
 """
 
 from __future__ import annotations
+
+import math
 
 import torch
 import torch.nn as nn
@@ -70,6 +73,18 @@ class GPT(nn.Module):
             self.head.weight = self.tok_emb.weight   # weight tying (counted once)
 
         self.apply(self._init_weights)
+        if cfg.residual_scale_init:
+            self._scale_residual_projections()
+
+    @torch.no_grad()
+    def _scale_residual_projections(self) -> None:
+        """GPT-2's residual init: std 0.02 → 0.02/sqrt(2·n_layer) on the two matrices that write to the
+        residual stream (attn.proj, mlp.proj). A multiply after the plain init, not a second draw, so no
+        random numbers are consumed and every other tensor is bit-identical to the unflagged model."""
+        scale = 1.0 / math.sqrt(2 * self.cfg.n_layer)
+        for block in self.blocks:
+            block.attn.proj.weight.mul_(scale)
+            block.mlp.proj.weight.mul_(scale)
 
     @staticmethod
     def _init_weights(module: nn.Module) -> None:

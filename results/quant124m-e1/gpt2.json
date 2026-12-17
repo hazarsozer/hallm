@@ -1,0 +1,22 @@
+{
+ "model": "openai-community/gpt2",
+ "reference_bf16": 27.63,
+ "ppl": {
+  "fp32": 27.270120604913735,
+  "bf16": 27.268457909601764,
+  "int8": 27.29184228570776,
+  "int4": 31.361555265359364
+ },
+ "device": "NVIDIA GeForce RTX 4070 SUPER",
+ "torch": "2.13.0+cu130",
+ "linear_weights": 84934656,
+ "bytes": {
+  "fp32": null,
+  "bf16": 169869312,
+  "int8": 86261760,
+  "int4": 43794432
+ },
+ "ppl_bf16_autocast": 27.628750674153814,
+ "gate_rel": 4.521628107800879e-05,
+ "gate": "pass"
+}

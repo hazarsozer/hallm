@@ -3,6 +3,21 @@
 What happened, newest first, one entry per study or milestone. Results live in RESULTS.md, reasons in
 docs/DECISIONS.md. This file is the timeline that connects them.
 
+## 2026-12-14 → 12-17 — 124M write-up, benchmarks, persona review, follow-up experiments (Hazar)
+- **124M pair (run 2026-11-20 → 11-23, written up 12-14): Experiment 14** — W+Wᵀ cost 30.4 → 15.1% from 16 to 640
+  tokens/param, pre-registered verdict "shrinks", levels off near 15%. Code `hallm.big` (streaming shards, exact resume).
+- **Experiment 15:** zero-shot HellaSwag, PIQA, ARC-E, LAMBADA, BLiMP via lm-eval-harness (adapter checked identical to
+  lm-eval's own backend in fp32); W+Wᵀ trails on all 30 cells.
+- **Experiments 16–17:** Alper's RTN check extended to 124M; the one "sharing wins" cell (int8 shared vs int4 unshared)
+  withdrawn under better int4 rounding (asymmetric, g64, g32).
+- **Persona review** (8 simulated jurors, 145 questions, anonymous cross-ranking): `docs/thesis/review/`
+  (QUESTION-BANK, FIXES, EXPERIMENTS). Its top questions drove Experiments 18–23.
+- **Experiments 18–23:** FFN Jacobian symmetry (E2), A2 lr bracketed at L8 (E4), ViT follow-up seeds (the fired 09-18
+  trigger), a same-storage dense 6-layer 124M baseline on UHeM to 320 tokens/param (W+Wᵀ ends 2.1% better), inference
+  memory/speed (E15), GPT-2 residual scaling at L16 (E7). Each pre-registered; outcomes in `docs/analysis/`.
+- Fixes: shard writer writes per batch (per-document writes stalled the UHeM run; bytes identical); NCCL timeout 3 h;
+  `residual_scale_init` config flag (default off, default init bit-identical).
+
 ## 2026-12-03 — RTN quantization run: fewer bits wins, sharing more fragile (Alper)
 - 72 evaluations (18 checkpoints × fp32/bf16/int8/int4) on the local RTX 3070 Ti, 2 h 54 min; the fp32
   gate passes in all 18. At matched memory the unshared model at fewer bits beats W+Wᵀ in every cell

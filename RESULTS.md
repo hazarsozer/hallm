@@ -410,6 +410,175 @@ more bytes in both pairs):
 **Caveats.** One size, one dataset, one quantizer (RTN). Calibration-based methods (GPTQ, AWQ) may
 narrow the int4 gap. Which matrices make A2 fragile is not tested.
 
+## Experiment 14 — 124M long training: W+Wᵀ's cost from 16 to 640 tokens/param (2026-11-23)
+
+Does the cost close when an LM is trained far past Chinchilla (~20 tokens/param)? One GPT-2-small-shaped
+pair (12 × 768, context 1024, A0 124.3M params, A2 81.9M), seed 1337, FineWeb-Edu sample-100BT with no window
+repeated, GPT-3 Small recipe, WSD schedule with a cooldown branch ending at each measuring point. UHeM
+`htdmta`, 2 A100 per arm, 79.6B tokens per arm. Spec:
+`docs/superpowers/specs/2026-11-19-124m-long-training-design.md`. Outcome:
+`docs/analysis/2026-11-23-124m-long-training-outcome.md`. Checkpoints: `hf.co/hallm-thesis/hallm-124m`.
+
+| tokens/param | 16 | 32 | 64 | 160 | 320 | 640 |
+|---|---|---|---|---|---|---|
+| A0 test_ppl | 29.05 | 24.23 | 21.72 | 19.67 | 18.90 | 18.22 |
+| A2 test_ppl | 37.88 | 29.71 | 25.67 | 22.81 | 21.77 | 20.96 |
+| cost of W+Wᵀ | 30.42% | 22.60% | 18.19% | 15.99% | 15.19% | 15.06% |
+
+- **Pre-registered rule: shrinks** (g(640) = 15.06 > 2, below g(16) − 2ε = 29.94; slope −2.66 pt per
+  doubling). The fitted line reaches 2% at ~9,900 tokens/param, but the last three points fall only
+  −0.47 pt per doubling: the cost levels off near 15%.
+- Both arms still improve at 640 by the same relative amount (A0 −3.6%, A2 −3.7% from 320), so the gap
+  stops moving. Context 512 and validation give the same curve (within 0.9 points).
+- GPT-2 124M on the same test windows: 27.63 (reference only; different data and recipe). A0 passes it
+  from 32 tokens/param, A2 from 64.
+
+**Caveats.** One seed, one size, one recipe tuned for unshared models. WSD vs the cosine runs of
+Experiments 11–12: the L4 rehearsal measured WSD lowering the cost by 1.7 points (one seed).
+
+## Experiment 15 — Zero-shot benchmarks of the 124M pair (2026-12-14)
+
+Descriptive, as pre-registered with Experiment 14: zero-shot HellaSwag (acc_norm), PIQA, ARC-Easy, LAMBADA (OpenAI)
+and BLiMP (67 paradigms) for both arms at all six points, lm-eval-harness 0.4.13 through an adapter that matches
+lm-eval's own backend exactly (fp32), local RTX 4070 SUPER. Outcome: `docs/analysis/2026-12-14-124m-zeroshot-outcome.md`;
+figure `docs/thesis/figures/f8-zeroshot.png`.
+
+| at 640 tok/param | HellaSwag | PIQA | ARC-E | LAMBADA | BLiMP |
+|---|---|---|---|---|---|
+| A0 | 37.25 | 66.21 | 57.83 | 31.61 | 81.61 |
+| A2 | 33.08 | 63.82 | 54.76 | 26.76 | 79.74 |
+| A0 at 64 tok/param | 32.47 | 63.71 | 53.96 | 26.64 | 79.65 |
+| GPT-2 124M (same harness) | 31.14 | 62.89 | 43.81 | 32.56 | 82.15 |
+| GPT-3 Small (paper, own formats) | 33.7 | 64.6 | 43.6 | 42.7 | — |
+
+- **A2 is behind A0 on all five benchmarks at all six training lengths (30 of 30 cells)**; beyond 2 SE on HellaSwag,
+  LAMBADA and BLiMP everywhere and on ARC-E at five of six; PIQA same sign, each under 2 SE.
+- **A2 trained to 640 tokens/param scores like A0 at 64**, on every benchmark: the shared model needs ~10× the
+  training tokens to match (4–10× by perplexity).
+- The deficit grows on HellaSwag (1.4 → 4.2 points), is flat on PIQA and LAMBADA, and narrows on BLiMP (4.2 → 1.9).
+- FineWeb-Edu lifts A0 above GPT-2 and the GPT-3 Small row on HellaSwag, PIQA and ARC-E, not on LAMBADA or BLiMP.
+
+**Caveats.** One seed; zero-shot only, lm-eval default prompts; reference rows differ in data and recipe.
+
+## Experiment 16 — RTN quantization of the 124M pair (2026-12-14)
+
+Experiment 13's quantizer and questions on the 12 checkpoints of Experiment 14 (one seed; noise bands from Exp 13's
+4× seed SE). Spec: `docs/superpowers/specs/2026-12-14-rtn-quantization-124m-design.md`. Outcome:
+`docs/analysis/2026-12-14-rtn-quant-124m-outcome.md`. fp32 gate passes in all 12 (≤ 0.08%).
+
+| tok/param | P1: A0 int8 vs A2 bf16 (~85 MB) | P2: A0 int4 vs A2 int8 (~43 MB) | int4 loss A0 / A2 |
+|---|---|---|---|
+| 16 | −23.31% fewer bits wins | −20.11% fewer bits wins | 4.21% / 6.04% |
+| 64 | −15.37% fewer bits wins | −5.60% fewer bits wins | 11.61% / 14.26% |
+| 160 | −13.73% fewer bits wins | +1.88% **sharing wins** | 18.27% / 33.14% |
+| 640 | −13.02% fewer bits wins | +7.93% **sharing wins** | 24.35% / 61.28% |
+
+- **P1 (8-bit vs sharing): fewer bits wins at all six lengths**, as at L16.
+- **P2 (4-bit vs sharing + 8-bit) flips with training**: fewer bits wins up to 64 tokens/param, sharing wins from 160
+  on, because RTN int4 costs the long-trained unshared model up to 24% while int8 stays near lossless. Exp 13's P2
+  was already trending toward zero (−8.20 → −3.66%).
+- **Sharing is more fragile at int4** (F = +36.9 points at 640; "more fragile" from 320 on), and int4 losses grow with
+  training for both arms.
+
+**Caveats.** One seed; RTN only. A calibration-based int4 quantizer would likely shrink A0's int4 loss and may move
+the P2 cells back; not tested.
+
+## Experiment 17 — Quantizer robustness at 124M (E1, 2026-12-14)
+
+Does Experiment 16's P2 flip survive better int4 rounding? Asymmetric g128, symmetric g64 and g32, and an MSE clip
+search, on the 160 and 640 checkpoints, plus GPT-2 124M under Exp 16's quantizer. Spec
+`docs/superpowers/specs/2026-12-14-e1-quantizer-robustness-124m-design.md` (+ amendment §4a); outcome
+`docs/analysis/2026-12-14-e1-quantizer-robustness-outcome.md`. Single-run bands: P2 1.18%, F 26.3 points.
+
+| P2 (A0 int4 vs A2 int8) | g128 sym (Exp 16) | g128 asym | g64 sym | g32 sym |
+|---|---|---|---|---|
+| 160 tok/param | +1.88% | −4.15% | −2.93% | −5.71% |
+| 640 tok/param | +7.93% | −1.04% | +1.33% | −3.01% |
+
+- **Pre-registered rule: Exp 16's "sharing wins from 160" is WITHDRAWN**: the unshared model at int4 wins under three
+  better quantizers at 160 and under g32 at 640. No matched-resource comparison in the project favours W+Wᵀ.
+- A2's int4 losses are about twice A0's under every quantizer (g32: 24.1% vs 11.7% at 640), but inside the single-run
+  band for the better ones; grouping A2 along the other axis makes it much worse (not a grouping artefact).
+- GPT-2 loses 15.0% under Exp 16's g128 RTN: the plain quantizer is harsh in general.
+
+## Experiment 18 — What the tie removes: FFN Jacobian symmetry at 124M (E2, 2026-12-14)
+
+The tied FFN Wᵀ·GELU(Wz) has a symmetric Jacobian (it can only represent gradient fields). Measured on real test
+tokens: the antisymmetric share of A0's FFN Jacobians (0 = symmetric, 0.5 = random). Spec
+`docs/superpowers/specs/2026-12-14-e2-weight-analysis-124m-design.md`; outcome `docs/analysis/2026-12-14-e2-weight-analysis-outcome.md`.
+
+| | init | 16 tok/param | 640 tok/param |
+|---|---|---|---|
+| A0 mean (range over 12 layers) | 0.500 | 0.471 (0.454–0.494) | 0.378 (0.288–0.492) |
+| A2 | 0 | 0 | 0 (≤ 2.3e-32) |
+
+- **Pre-registered reading: support**: A0 keeps an antisymmetric share ≥ 0.25 in 12 of 12 layers at 640, a component
+  W+Wᵀ cannot represent. No rank collapse in A2 (effective rank similar to A0).
+
+## Experiment 19 — A2's learning rate bracketed at L8 (E4, 2026-12-14)
+
+`L8-A2-s1337` at 4× peak lr (val_ppl 30.39) against 1× (29.68) and 2× (29.43). Spec
+`docs/superpowers/specs/2026-12-14-e4-a2-lr4x-l8-design.md`; outcome `docs/analysis/2026-12-14-e4-a2-lr4x-outcome.md`.
+
+- **Pre-registered rule: bracketed** (30.39 > 29.72): A2's optimum is near 2×. Best-vs-best cost at L8 is **12.9%**
+  (A2 2× vs A0 1×), against 14.4% at the default lr. Tuning A2 does not approach the 2% bar. One seed.
+
+## Experiment 20 — ViT follow-up seeds: Experiment 9's vision verdict at three seeds (2026-12-15)
+
+The 2026-09-18 trigger had fired (7.94-point gap at one seed) but its seeds were never run; now done. Spec
+`docs/superpowers/specs/2026-12-14-vit-followup-seeds-design.md`; outcome `docs/analysis/2026-12-15-vit-followup-seeds-outcome.md`.
+
+| top-1 % (s1337 / s1338 / s1339) | mean |
+|---|---|
+| V4-A0: 39.27 / 38.34 / 39.39 | 39.00 |
+| V8-A2: 31.33 / 30.92 / 30.41 | 30.89 |
+| V8-A1u4: 41.38 / 41.33 / 41.40 | 41.37 |
+
+- **W+Wᵀ below the same-storage shallow ViT in every seed** (−8.11 ± 0.46 points); **looping beats W+Wᵀ** at matched
+  storage and compute (+10.48 ± 0.27), and beats the shallow model in every seed. The pre-registered rules now give
+  the verdict Experiment 9 could only describe. Scope: the short pass-matched recipe, not HaLViT's.
+
+## Experiment 21 — 124M iso-storage baseline: W+Wᵀ vs a dense half-depth model (2026-12-15)
+
+`124M-L6-A0-s1337`: unshared, 6 layers, same stored weights as `124M-A2` (81.86M vs 81.87M), same data, order and
+branch steps. Spec `docs/superpowers/specs/2026-12-14-124m-iso-storage-design.md`; outcome
+`docs/analysis/2026-12-15-124m-iso-storage-outcome.md`.
+
+| tokens/param | 16 | 32 | 64 | 160 | 320 (extension) |
+|---|---|---|---|---|---|
+| L6 test_ppl | 33.24 | 27.99 | 25.29 | 23.07 | 22.24 |
+| A2 test_ppl | 37.88 | 29.71 | 25.67 | 22.81 | 21.77 |
+| A2 vs L6 | +13.98% | +6.14% | +1.52% | −1.12% | **−2.10%** |
+
+- **Pre-registered rule (band ±1.2):** dense half-depth better at 16, 32, 64; **no difference shown at 160 (headline)**,
+  W+Wᵀ nominally ahead. W+Wᵀ catches up at every doubling, at twice the compute per token. One seed.
+- **Extension to 320** (chosen after the 160 result; rule unchanged, prediction ≈ −1.8% written first): **W+Wᵀ better**,
+  −2.10%. At enough training, W+Wᵀ beats the same-storage half-depth model, at 2× its compute.
+
+## Experiment 22 — Inference memory and speed at 124M (E15, 2026-12-16)
+
+Descriptive measurement, RTX 4070 SUPER, bf16, T = 160 checkpoints. Spec
+`docs/superpowers/specs/2026-12-16-e15-inference-124m-design.md`; outcome `docs/analysis/2026-12-16-e15-inference-outcome.md`.
+
+| | weights on GPU | prefill B=8 (compiled) | naive decode B=1 |
+|---|---|---|---|
+| A0, 12 layers | 498 MB | 193k tok/s | 320 tok/s |
+| A2 W+Wᵀ, 12 layers | 328 MB (−34%) | 196k tok/s | 371 tok/s |
+| L6, 6 layers (A2's bytes) | 328 MB | 306k tok/s | 511 tok/s |
+
+- W+Wᵀ saves 34% of weight memory at 124M (embeddings unshared) and **costs no speed** against A0; at batch 1 it is
+  slightly faster (fewer weight bytes to read). Against the same-storage L6 it is 17–41% slower, the price of its 2.1%
+  better perplexity at 320 tok/param (Exp 21). No KV cache in our GPT; one GPU.
+
+## Experiment 23 — GPT-2 residual scaling does not help the L16 baseline (E7, 2026-12-17)
+
+`L16-A0-s1337` re-run with GPT-2's 1/√(2L) init on the residual output projections: val_ppl 24.117 against 23.977
+without it. Spec `docs/superpowers/specs/2026-12-16-e7-residual-scaling-l16-design.md`; outcome
+`docs/analysis/2026-12-17-e7-residual-scaling-outcome.md`.
+
+- **Pre-registered rule: no handicap detected** (inside the ±0.85% band; nominally 0.58% worse). The unscaled
+  baseline was not handicapped, so the depth ladder (Exp 3) stands. One seed.
+
 ## Memory accounting
 
 Sharing compresses weights only — the KV cache is `2·d·L` per token regardless.
@@ -462,8 +631,28 @@ context — not serving memory in general.
 12. **As a way to shrink stored weights, quantization beats W+Wᵀ** (Experiment 13): at matched
    bytes, the unshared model at fewer bits wins at every budget (RTN, L16, 3 seeds), and the shared
    model is more fragile at int4. One size, one quantizer.
-13. Still open: the other two reasoning tasks (addition, binding chains) and the 124M rung. The program:
-   docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
+13. **At 124M the cost shrinks with training but levels off near 15%** (Experiment 14): 30.4% at 16 tokens/param to
+   15.1% at 640, one seed; the last three points move −0.47 pt per doubling.
+14. **The perplexity gap is a capability gap** (Experiment 15): W+Wᵀ trails on all five zero-shot benchmarks at all six
+   lengths; at 640 tokens/param it scores like the unshared model at 64.
+15. **At 124M, 8-bit beats sharing at every length** (Experiment 16). Plain g128 RTN made W+Wᵀ in int8 beat the
+   unshared model in int4 from 160 tokens/param, but that **did not survive better int4 rounding** (Experiment 17):
+   no matched-resource comparison favours W+Wᵀ. One seed.
+16. **What the tie removes, measured** (Experiment 18): trained unshared FFNs keep an antisymmetric Jacobian part in
+   all 12 layers at 124M; W+Wᵀ forces it to zero (its FFN can only represent gradient fields).
+17. **A2's learning rate is not the explanation** (Experiment 19): its optimum at L8 is near 2×; best-vs-best cost 12.9%.
+18. **The vision verdict holds at three seeds** (Experiment 20): W+Wᵀ below the same-storage shallow ViT in every seed,
+   looping beats W+Wᵀ by 10.5 points. Short recipe only.
+19. **At equal storage and enough training, W+Wᵀ beats halving the depth** (Experiment 21, 124M): +14% worse at 16
+   tokens/param, level at 160, **2.1% better at 320**, at twice the compute per token. One seed; 320 chosen after 160.
+20. **At inference W+Wᵀ saves 34% of weight memory at 124M with no speed cost** against the unshared model, and is 17–41%
+   slower than the same-storage half-depth model (Experiment 22; no KV cache in our code).
+21. **The unscaled residual init did not handicap the deep baseline** (Experiment 23).
+22. **Overall:** W+Wᵀ transfers to LMs but is dominated up to 124M: quantization wins at matched bytes (Exp 13, 16, 17),
+   looping at matched storage and compute (Exp 6, 10, 20). Its one positive: with enough training it is a better way to
+   halve stored weights than halving depth (Exp 21).
+23. Still open: looping vs W+Wᵀ at 124M; a second 124M seed; A2's learning rate at 124M; GPTQ/AWQ; the other two reasoning
+   tasks. The program: docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
 
 ## Caveats & follow-ups
 
