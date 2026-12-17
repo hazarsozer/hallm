@@ -638,8 +638,21 @@ context — not serving memory in general.
 15. **At 124M, 8-bit beats sharing at every length** (Experiment 16). Plain g128 RTN made W+Wᵀ in int8 beat the
    unshared model in int4 from 160 tokens/param, but that **did not survive better int4 rounding** (Experiment 17):
    no matched-resource comparison favours W+Wᵀ. One seed.
-16. Still open: the other two reasoning tasks (addition, binding chains); a calibration-based int4 quantizer; a second
-   124M seed. The program: docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
+16. **What the tie removes, measured** (Experiment 18): trained unshared FFNs keep an antisymmetric Jacobian part in
+   all 12 layers at 124M; W+Wᵀ forces it to zero (its FFN can only represent gradient fields).
+17. **A2's learning rate is not the explanation** (Experiment 19): its optimum at L8 is near 2×; best-vs-best cost 12.9%.
+18. **The vision verdict holds at three seeds** (Experiment 20): W+Wᵀ below the same-storage shallow ViT in every seed,
+   looping beats W+Wᵀ by 10.5 points. Short recipe only.
+19. **At equal storage and enough training, W+Wᵀ beats halving the depth** (Experiment 21, 124M): +14% worse at 16
+   tokens/param, level at 160, **2.1% better at 320**, at twice the compute per token. One seed; 320 chosen after 160.
+20. **At inference W+Wᵀ saves 34% of weight memory at 124M with no speed cost** against the unshared model, and is 17–41%
+   slower than the same-storage half-depth model (Experiment 22; no KV cache in our code).
+21. **The unscaled residual init did not handicap the deep baseline** (Experiment 23).
+22. **Overall:** W+Wᵀ transfers to LMs but is dominated up to 124M: quantization wins at matched bytes (Exp 13, 16, 17),
+   looping at matched storage and compute (Exp 6, 10, 20). Its one positive: with enough training it is a better way to
+   halve stored weights than halving depth (Exp 21).
+23. Still open: looping vs W+Wᵀ at 124M; a second 124M seed; A2's learning rate at 124M; GPTQ/AWQ; the other two reasoning
+   tasks. The program: docs/superpowers/specs/2026-09-14-fixed-storage-compute-program-design.md.
 
 ## Caveats & follow-ups
 
